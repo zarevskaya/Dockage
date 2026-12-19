@@ -54,6 +54,7 @@ function settingsAccount(body) {
 const START_PAGE_OPTS = [
   ['conteneurs', 'Conteneurs', 'Vue d’ensemble des conteneurs, CPU, mémoire et disques.'],
   ['mises-a-jour', 'Mises à jour', 'Nouvelles versions disponibles et mises à jour automatiques.'],
+  ['securite', 'Sécurité', 'Jauge de gravité globale et failles CVE des images.'],
   ['nettoyage', 'Nettoyage', 'Anciennes images inutilisées à supprimer.'],
   ['serveurs', 'Serveurs', 'Vue d’ensemble et statistiques de vos serveurs Docker.'],
   ['activite', 'Activité', 'Journal des actions et mises à jour récentes.'],

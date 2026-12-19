@@ -11,12 +11,13 @@ const S = {
 const PAGES = {
   conteneurs: { title: 'Conteneurs', icon: 'box', render: () => renderContainers() },
   'mises-a-jour': { title: 'Mises à jour', icon: 'update', render: () => renderUpdates() },
+  securite: { title: 'Sécurité', icon: 'shield', render: () => renderSecurity() },
   nettoyage: { title: 'Nettoyage', icon: 'broom', render: () => renderCleanup() },
   serveurs: { title: 'Serveurs', icon: 'server', render: () => renderServers() },
   activite: { title: 'Activité', icon: 'activity', render: () => renderActivity() },
   reglages: { title: 'Réglages', icon: 'settings', render: sub => renderSettings(sub) },
 };
-const START_PAGES = ['conteneurs', 'mises-a-jour', 'nettoyage', 'serveurs', 'activite', 'reglages', 'last'];
+const START_PAGES = ['conteneurs', 'mises-a-jour', 'securite', 'nettoyage', 'serveurs', 'activite', 'reglages', 'last'];
 function startPage() {
   const fromSrv = S.overview?.startPage;
   if (START_PAGES.includes(fromSrv)) { try { localStorage.setItem('dockage.startPage', fromSrv); } catch {} return fromSrv; }
@@ -25,6 +26,16 @@ function startPage() {
 }
 const isLocalSelf = c => !!(c?.self && (c.nodeId || S.node || 'local') === 'local');
 const updatesCount = () => (S.overview?.containers || []).filter(c => c.check?.state === 'update' && (!c.self || isLocalSelf(c))).length;
+const cveUrgentStats = () => {
+  let crit = 0, high = 0;
+  for (const c of S.overview?.containers || []) {
+    const cnt = c.cve?.counts;
+    if (!cnt) continue;
+    if (cnt.critical > 0) crit++;
+    else if (cnt.high > 0) high++;
+  }
+  return { crit, high, total: crit + high };
+};
 const runningJobs = () => S.jobs.filter(j => j.state === 'queued' || j.state === 'running');
 
 const REQ_SEQ = { overview: 0, stats: 0, jobs: 0, agents: 0 };
@@ -130,7 +141,7 @@ function selectNode(nodeId, goPage = false) {
     const dest = typeof goPage === 'string' && PAGES[goPage] ? goPage : 'conteneurs';
     if (S.page !== dest) location.hash = '#/' + dest;
     else route();
-  } else if (changed && (S.page === 'conteneurs' || S.page === 'mises-a-jour' || S.page === 'nettoyage')) {
+  } else if (changed && (S.page === 'conteneurs' || S.page === 'mises-a-jour' || S.page === 'securite' || S.page === 'nettoyage')) {
     route();
   }
 }
@@ -204,16 +215,18 @@ async function refreshAgents(passive = false) {
   renderNav();
   if (S.page === 'serveurs' && typeof updateServers === 'function') updateServers();
   if (S.page === 'mises-a-jour') { if (typeof updateUpdates === 'function') updateUpdates(); else paintNodeTabs('#uptabs', { showUpdates: true }); }
+  if (S.page === 'securite') { if (typeof updateSecurity === 'function') updateSecurity(); else paintNodeTabs('#sectabs'); }
   if (S.page === 'conteneurs') paintNodeTabs('#ctabs');
   if (S.page === 'nettoyage') paintNodeTabs('#cltabs');
 }
 
 function renderNav() {
-  const cur = S.page, n = updatesCount();
+  const cur = S.page, n = updatesCount(), sec = cveUrgentStats();
   const onlineCount = S.agents.filter(a => a.online).length;
   fill(S.nav, ...Object.entries(PAGES).map(([k, p]) =>
     h('a.nav' + (k === cur ? '.on' : ''), { href: '#/' + k }, icon(p.icon), p.title,
       k === 'mises-a-jour' && n ? h('span.count', n)
+        : k === 'securite' && sec.total ? h('span.count' + (sec.crit ? '.sec-crit' : '.sec-warn'), sec.total)
         : k === 'serveurs' && S.agents.length ? h('span.count', `${onlineCount}/${S.agents.length}`)
         : null)));
   const o = S.overview;
@@ -272,6 +285,7 @@ async function refreshOverview(passive = false) {
   renderNav();
   if (S.page === 'conteneurs') updateContainers();
   if (S.page === 'mises-a-jour') updateUpdates();
+  if (S.page === 'securite' && typeof updateSecurity === 'function') updateSecurity();
 }
 async function refreshStats() {
   const targetNode = S.node;
@@ -321,6 +335,7 @@ async function refreshJobs() {
   if (typeof syncUpdateModal === 'function') syncUpdateModal();
   if (S.page === 'mises-a-jour') updateUpdates();
   if (S.page === 'conteneurs') updateContainers();
+  if (S.page === 'securite' && typeof updateSecurity === 'function') updateSecurity();
   S.drawer?.onJobs?.();
 }
 
