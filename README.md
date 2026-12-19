@@ -71,22 +71,26 @@ Ni `.env` ni `data/` ne sont suivis par Git : vos réglages et sauvegardes sont 
 
 ---
 
-## Réglages principaux
+## Variables d'environnement
 
 Tout se règle dans `.env` (modèle commenté : [`.env.example`](.env.example)), puis `docker compose up -d` :
 
-| Réglage | Défaut | Rôle |
+| Variable | Défaut | Rôle |
 |---|---|---|
+| `PUID` / `PGID` | `1000` / `1000` | Propriétaire du dossier `data/` sur l'hôte |
+| `TZ` | `Europe/Paris` | Fuseau horaire (mises à jour automatiques) |
 | `PORT` | `3088` | Port d'écoute sur le serveur |
+| `BIND` | `0.0.0.0` | Adresse d'écoute (`127.0.0.1` derrière un reverse proxy local) |
 | `DOMAIN` | *(vide)* | Domaine servi en HTTPS par un reverse proxy (ex. `docker.mondomaine.fr`) |
-| `TRUST_PROXY` | *(vide)* | IP du reverse proxy s'il est sur une autre machine |
 | `ALLOWED_HOSTS` | *(vide)* | Sans `DOMAIN` : noms supplémentaires autorisés |
+| `TRUST_PROXY` | *(vide)* | IP du reverse proxy s'il est sur une autre machine |
+| `SECRET_KEY` | *(facultatif)* | Clé hexadécimale (`openssl rand -hex 32`) chiffrant les secrets d'alertes (Gotify, SMTP) |
 | `CHECK_HOURS` | `6` | Fréquence de vérification des mises à jour (heures) |
 | `AUTO_UPDATE_TIME` | `04:00` | Heure des mises à jour automatiques |
-| `AUTO_UPDATE_DELAY` | `2` | Délai de prudence avant auto-update (jours) |
+| `AUTO_UPDATE_DELAY` | `2` | Délai de prudence avant auto-update (jours, `0` = aucun) |
 | `DISKS_PATH` | `/srv` | Dossier des disques monté en lecture seule |
 | `DISK_ALERT` | `90` | Seuil d'alerte disque plein (%) |
-| `TZ` | `Europe/Paris` | Fuseau horaire |
+| `CONTAINER_NAME` | `dockage` | Nom du conteneur (utile si plusieurs instances sur la même machine) |
 
 - **Reverse proxy HTTPS** : pointez vers `http://127.0.0.1:3088` (ou `http://dockage:3000` sur un réseau Docker commun), puis définissez `DOMAIN`.
 - **N'ouvrez jamais** le port `3088` directement vers Internet (utilisez un VPN ou un reverse proxy HTTPS).
