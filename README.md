@@ -101,7 +101,7 @@ Tout se règle dans `.env` (modèle commenté : [`.env.example`](.env.example)),
 ### Agent distant
 L'image `ghcr.io/zarevskaya/dockage-agent:latest` est prête à l'emploi (aucun port à ouvrir sur le serveur distant).
 
-1. Dans **Dockage central**, allez dans **Serveurs › Ajouter un serveur** : Dockage génère un `docker-compose.yml` complet et déjà pré-rempli (`DOCKAGE_URL`, `ENROLL_TOKEN`, options).
+1. Dans votre instance principale de **Dockage**, allez dans **Serveurs › Ajouter un serveur** : Dockage génère un `docker-compose.yml` complet et déjà pré-rempli (`DOCKAGE_URL`, `ENROLL_TOKEN`, options).
 2. Collez ce fichier dans un dossier sur le **serveur distant** et lancez :
    ```bash
    docker compose up -d
