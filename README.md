@@ -48,7 +48,7 @@ Ouvrez `http://IP-du-serveur:3088`, saisissez le code d'installation et créez v
 
 - **Vue globale** — Tous vos conteneurs regroupés par projet compose : état, ports, CPU et mémoire en direct.
 - **Actions & journaux** — Démarrer, arrêter, redémarrer en un clic et suivre les logs en direct avec filtre.
-- **Mises à jour & rollback** — Détection régulière (Docker Hub, `ghcr.io`, `lscr.io`…), mise à jour manuelle ou automatique la nuit, **retour en arrière automatique** si le nouveau conteneur ne démarre pas ou échoue au healthcheck.
+- **Mises à jour & rollback** — Détection régulière (Docker Hub, `ghcr.io`, `lscr.io`…), mise à jour manuelle ou automatique la nuit, **auto-mise à jour de Dockage en 1 clic** (Réglages › Dockage) et **retour en arrière automatique** si le nouveau conteneur ne démarre pas ou échoue au healthcheck.
 - **Nettoyage & disques** — Suppression des anciennes images inutilisées et surveillance de l'espace disque (`DISKS_PATH`).
 - **Alertes** — Notifications **Gotify (HTTPS)** et **e-mail (SMTP)** : nouvel appareil, échecs de connexion, résumé des mises à jour nocturnes, mise à jour interrompue.
 - **Multi-serveurs (Agents)** — Pilotage de plusieurs serveurs via connexion sortante `wss://` (zéro port ouvert côté distant), enrôlement unique et authentification Ed25519.
@@ -120,7 +120,7 @@ Après le 1er démarrage, l'identité Ed25519 est sauvée dans `./agent-data/` :
 ### Dépannage rapide
 - **Téléphone perdu sans code de secours** : `docker exec dockage touch data/sans-2fa`, puis reconnectez-vous avec votre mot de passe pour désactiver la 2FA.
 - **Sauvegardes automatiques** : Dockage sauvegarde `data/db.json` et son journal dans `data/sauvegardes/` (7 dernières versions conservées).
-- **Non mis à jour automatiquement** : images `build:`, images figées (`@sha256:…`), images privées et Dockage lui-même.
+- **Non mis à jour automatiquement** : images `build:`, images figées (`@sha256:…`), images privées et Dockage lui-même (mise à jour en 1 clic dans **Réglages › Dockage**).
 
 </details>
 
