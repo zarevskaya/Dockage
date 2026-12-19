@@ -4,10 +4,11 @@ name: dockage-agent
 
 services:
   dockage-agent:
-    build:
-      context: ..
-      dockerfile: Dockerfile.agent
-    image: dockage-agent:latest
+    image: ghcr.io/zarevskaya/dockage-agent:latest
+    # Pour construire l'image localement : décommentez les 3 lignes suivantes
+    # build:
+    #   context: ..
+    #   dockerfile: Dockerfile.agent
     container_name: dockage-agent
     restart: unless-stopped
     init: true
