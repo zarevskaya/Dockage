@@ -1,0 +1,19 @@
+{
+  "name": "dockage",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js"
+  },
+  "dependencies": {
+    "@fontsource-variable/geist": "5.3.1",
+    "@fontsource-variable/geist-mono": "5.3.1",
+    "qrcode-generator": "2.0.4"
+  }
+}

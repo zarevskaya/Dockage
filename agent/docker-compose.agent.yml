@@ -1,0 +1,47 @@
+# Dockage Agent — à déployer sur un serveur Docker distant.
+# Zéro port exposé : l'agent se connecte en sortant (WSS/HTTPS) vers votre Dockage central.
+name: dockage-agent
+
+services:
+  dockage-agent:
+    build:
+      context: ..
+      dockerfile: Dockerfile.agent
+    image: dockage-agent:latest
+    container_name: dockage-agent
+    restart: unless-stopped
+    init: true
+    environment:
+      # Adresse HTTPS de votre Dockage central (ex. https://dockage.exemple.fr)
+      DOCKAGE_URL: ${DOCKAGE_URL}
+      # Jeton d'enrôlement à usage unique généré dans Dockage → Serveurs → Ajouter un serveur.
+      # Peut être retiré après le 1er démarrage : l'identité Ed25519 est sauvée dans ./agent-data.
+      ENROLL_TOKEN: ${ENROLL_TOKEN:-}
+      # Passez à true pour bloquer physiquement toute action (start/stop/restart/update/prune) sur ce serveur.
+      READ_ONLY: ${READ_ONLY:-false}
+      # Passez à true pour autoriser Dockage central à mettre à jour cet agent en 1 clic (désactivé par défaut).
+      ALLOW_SELF_UPDATE: ${ALLOW_SELF_UPDATE:-false}
+      # Empreinte SHA-256 du certificat TLS du central (optionnel, utile en LAN avec certificat auto-signé).
+      DOCKAGE_TLS_PIN: ${DOCKAGE_TLS_PIN:-}
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      TZ: ${TZ:-Europe/Paris}
+      DISKS_PATH: ${DISKS_PATH:-/srv}
+    labels:
+      dockage.agent: "true"
+    volumes:
+      - ./agent-data:/app/data
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${DISKS_PATH:-/srv}:/host/srv:ro,rslave
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m,mode=1777,noexec,nosuid,nodev
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 128m
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }

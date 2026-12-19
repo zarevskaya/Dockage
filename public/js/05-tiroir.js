@@ -1,0 +1,192 @@
+/* Tiroir de détails d'un conteneur : aperçu (graphiques, réglages), journaux en direct, mise à jour. */
+
+function closeDrawer() {
+  if (!S.drawer) return;
+  S.drawer.close();
+  S.drawer = null;
+}
+
+async function openDrawer(id, tab = 'apercu', nodeId = null) {
+  closeDrawer();
+  const c = () => S.overview?.containers.find(x => x.id === id && (!nodeId || (x.nodeId || S.node || 'local') === nodeId));
+  const initial = c();
+  if (!initial) return;
+  const targetNode = S.node === 'all' ? (nodeId || initial.nodeId || 'local') : (S.node || 'local');
+  const isLocalNode = targetNode === 'local';
+  const body = h('div.drawer-body');
+  const tabsEl = h('div.tabs');
+  const head = h('div.drawer-head');
+  const scrim = h('div.scrim', { onclick: () => closeDrawer() });
+  const panel = h('aside.drawer', { role: 'dialog', 'aria-label': initial.name }, head, tabsEl, body);
+  const key = e => { if (e.key === 'Escape' && !document.querySelector('.modal')) closeDrawer(); };
+  document.addEventListener('keydown', key);
+  document.body.append(scrim, panel);
+  let stopTab = null, detail = null;
+  const D = S.drawer = {
+    id,
+    close() { stopTab?.(); scrim.remove(); panel.remove(); document.removeEventListener('keydown', key); },
+  };
+
+  const renderHead = () => {
+    const x = c(); if (!x) return;
+    fill(head, h('span.dot.' + safeDotState(x.health === 'unhealthy' ? 'unhealthy' : x.state)),
+      h('div', { style: 'flex:1' },
+        h('div.who-top', h('h2', x.name), S.node === 'all' && x.nodeName ? h('span.chip.srvtag', x.nodeName) : null),
+        h('div.img', x.image)),
+      h('div.chips', statusChips(x)),
+      h('button.ib', { onclick: () => closeDrawer(), 'aria-label': 'Fermer' }, icon('x')));
+  };
+  const TABS = { apercu: 'Aperçu', logs: 'Journaux', maj: 'Mise à jour' };
+  const show = t => {
+    stopTab?.(); stopTab = null; D.onStats = null; D.onJobs = null;
+    fill(tabsEl, ...Object.entries(TABS).map(([k, l]) => h('button' + (k === t ? '.on' : ''), { onclick: () => show(k) }, l)));
+    clear(body);
+    if (t === 'apercu') overviewTab();
+    if (t === 'logs') stopTab = logsTab(body, id, targetNode);
+    if (t === 'maj') updateTab();
+  };
+
+  async function loadDetail() {
+    if (detail) return detail;
+    try { detail = await api('GET', `/api/containers/${encodeURIComponent(id)}`, undefined, { node: targetNode }); } catch (e) { toast(e.message, 'err'); }
+    return detail;
+  }
+
+  function overviewTab() {
+    const charts = h('div.charts');
+    const drawCharts = () => {
+      const x = c();
+      const cores = x?.nodeCpus || cpuCores();
+      const hist = S.stats[id] || [], last = hist.at(-1);
+      const chart = (lbl, val, sub, values) => h('div.chart.glass', h('div.lbl', h('span', lbl), h('span.faint', sub)), h('div.big', val), sparkline(values, { height: 70 }));
+      fill(charts, 
+        chart('Processeur', pctCpu(last?.cpu, cores), `3 dernières minutes · sur ${plural(cores, 'cœur', 'cœurs')}`, hist.map(x => x.cpu)),
+        chart('Mémoire', bytes(last?.mem), last?.memLimit ? `limite ${bytes(last.memLimit, 0)}` : '', hist.map(x => x.mem)));
+    };
+    drawCharts();
+    D.onStats = () => { renderHead(); drawCharts(); };
+    const info = h('div', h('div.skel', { style: 'height:120px;margin-top:20px' }));
+    body.append(h('div.section-title', 'Consommation'), charts, info);
+    loadDetail().then(d => {
+      if (!d || !info.isConnected) return;
+      const kv = (...pairs) => h('dl.kv', pairs.filter(p => p[1] !== null && p[1] !== undefined && p[1] !== '').map(([k, v]) => [h('dt', k), h('dd', v)]));
+      const RESTART = { no: 'jamais', always: 'toujours', 'unless-stopped': 'sauf arrêt manuel', 'on-failure': 'en cas d’erreur' };
+      fill(info, 
+        h('div.section-title', 'Informations'),
+        kv(['État', `${STATE_FR[d.state] || d.state}${d.state !== 'running' && d.exitCode ? ` (code ${d.exitCode})` : ''}`],
+          ['Santé', d.health ? { healthy: 'bonne', unhealthy: 'mauvaise', starting: 'en démarrage' }[d.health] : null],
+          ['Démarré', d.state === 'running' && d.started ? `${dateTime(d.started)} (${ago(d.started)})` : null],
+          ['Créé', dateTime(d.created)],
+          ['Image', h('code', d.image)],
+          ['Redémarrage auto', RESTART[d.restart] || d.restart],
+          ['Compose', d.compose ? [d.compose.project, ' › ', d.compose.service, d.compose.dir ? h('div.faint.mono', d.compose.dir) : null] : null],
+          ['Identifiant', h('code', d.id.slice(0, 12))]),
+        d.ports.length ? [h('div.section-title', 'Ports'), h('div.chips', d.ports.map(p => h('span.chip.mono', `${p.ip && p.ip !== '0.0.0.0' && p.ip !== '::' ? p.ip + ':' : ''}${p.host} → ${p.container}`)))] : null,
+        h('div.section-title', 'Réseau'),
+        h('div.list', d.networks.length ? d.networks.map(n => h('div.it', icon('layers'), h('b', n.name), h('span.spacer'), h('span.mono.faint', n.ip || ''))) : h('div.it', d.networkMode)),
+        d.mounts.length ? [h('div.section-title', 'Données'), h('div.list', d.mounts.map(m => h('div.it', h('span.chip', m.type === 'bind' ? 'dossier' : m.type === 'volume' ? 'volume' : m.type),
+          h('span.mono', { style: 'flex:1', title: m.source }, m.source || '(temporaire)'), '→', h('span.mono', m.dest), m.rw ? null : h('span.chip', 'lecture seule'))))] : null,
+        d.env.length ? [h('div.section-title', 'Variables d’environnement'), h('div.chips', d.env.map(e => h('span.chip.mono', e))),
+          h('p.faint', { style: 'font-size:12px;margin-top:8px' }, 'Seuls les noms sont affichés : les valeurs peuvent contenir des mots de passe.')] : null);
+    });
+  }
+
+  function updateTab() {
+    const box = h('div');
+    body.append(box);
+    const draw = () => {
+      if (!box.isConnected) return;
+      const x = c(); if (!x) return;
+      const chk = x.check;
+      const STATE = {
+        update: ['Nouvelle version disponible', 'Une image plus récente a été publiée pour cette étiquette.'],
+        uptodate: ['À jour', 'Le conteneur utilise la dernière image publiée.'],
+        local: ['Image locale', 'Cette image a été construite sur le NAS (docker build) : il n’y a rien à télécharger. Mettez-la à jour en la reconstruisant dans son dossier : docker compose build --pull, puis docker compose up -d (--pull récupère aussi les correctifs de sécurité de l’image de base).'],
+        pinned: ['Version figée', 'L’image est désignée par son empreinte (@sha256:…) : elle ne change jamais.'],
+        error: ['Version inconnue', chk?.error || ''],
+      };
+      const [title, text] = STATE[chk?.state] || ['Pas encore vérifié', 'La première recherche se fait quelques secondes après le démarrage de Dockage.'];
+      const jobs = S.jobs.filter(j => j.name === x.name && (j.nodeId || S.node || 'local') === targetNode);
+      const active = jobs.find(j => j.state === 'running' || j.state === 'queued');
+      const isRo = !!(x.readOnly || (S.node !== 'all' && S.overview?.node?.readOnly));
+      const upBtn = h('button.btn.primary', { onclick: e => askUpdate(x.name, e.currentTarget, targetNode) }, icon('up'), chk?.state === 'update' ? 'Mettre à jour maintenant' : 'Forcer la mise à jour');
+      const autoBox = h('input', { type: 'checkbox', checked: x.auto, onchange: async e => {
+        try { await api('PUT', `/api/containers/${encodeURIComponent(x.name)}/auto`, { auto: e.target.checked }, { node: 'local' }); await refreshOverview(); toast(e.target.checked ? `${x.name} sera mis à jour automatiquement` : 'Mise à jour automatique désactivée', 'ok'); }
+        catch (er) { toast(er.message, 'err'); e.target.checked = !e.target.checked; }
+      } });
+      fill(box, 
+        h('div.banner.glass', h('div.glow', icon(chk?.state === 'update' ? 'sparkles' : chk?.state === 'uptodate' ? 'check' : 'box')),
+          h('div', { style: 'flex:1' }, h('h3', title), h('p', text), chk?.at ? h('p.faint', { style: 'font-size:12px;margin-top:4px' }, `Vérifié ${ago(chk.at)}`) : null)),
+        x.self ? h('div.card.glass', h('h3', icon('alert'), isLocalNode ? 'C’est Dockage lui-même' : 'C’est l’agent Dockage'),
+          h('p', isLocalNode ? 'Dockage ne peut pas se remplacer pendant qu’il tourne. Pour le mettre à jour, voir Réglages › Mettre à jour Dockage.' : 'L’agent distant ne peut pas se remplacer lui-même pendant qu’il tourne. Mettez-le à jour via docker compose sur ce serveur.'))
+          : detail?.blocker ? h('div.card.glass', h('h3', icon('alert'), 'Mise à jour impossible'), h('p', detail.blocker))
+          : isRo ? h('div.card.glass', h('h3', icon('lock'), 'Serveur en lecture seule'), h('p', 'Les mises à jour sont désactivées sur ce serveur.'))
+          : h('div.row', { style: 'margin-bottom:18px;flex-wrap:wrap' }, active ? h('div.upprog-inline',
+              h('div.upprog-head',
+                h('b', active.state === 'running' ? jobPhase(active) : 'En attente de son tour…'),
+                h('span.upprog-pct', `${jobPct(active)} %`)),
+              progressBar(jobPct(active)))
+            : (chk?.state === 'update' || chk?.state === 'uptodate' || chk?.state === 'error') ? upBtn : null,
+            h('span.spacer'),
+            isLocalNode && chk?.state !== 'local' && chk?.state !== 'pinned' ? h('label.switch', autoBox, h('span.t'), `Automatique, chaque nuit à ${S.overview?.schedule?.autoTime || '04:00'}`) : null),
+        jobs.length ? [h('div.section-title', 'Dernières opérations'), h('div.glass', { style: 'border-radius:var(--r2)' }, jobs.slice(0, 5).map(jobView))] : null);
+    };
+    loadDetail().then(draw);
+    draw();
+    D.onJobs = draw;
+  }
+
+  renderHead();
+  show(tab);
+}
+
+/* Journaux en direct : flux SSE, filtre, suivi automatique du bas. Renvoie la fonction qui arrête le flux. */
+function logsTab(body, id, targetNode) {
+  const out = h('div.logs');
+  let follow = true, filter = '', count = 0, es = null;
+  const MAX = 5000;
+  const followBtn = h('button.btn.sm', { onclick: () => { follow = !follow; paint(); if (follow) out.scrollTop = out.scrollHeight; } });
+  const paint = () => { fill(followBtn, icon(follow ? 'pause' : 'arrow-down'), follow ? 'Suivi automatique' : 'Reprendre le suivi'); };
+  paint();
+  const input = h('input.input', { placeholder: 'Filtrer les lignes…', oninput: e => { filter = e.target.value.toLowerCase(); applyFilter(); } });
+  const applyFilter = () => { for (const ln of out.querySelectorAll('.ln')) ln.hidden = !!filter && !ln.dataset.t.includes(filter); };
+  body.append(h('div.logbar', h('div.search', icon('search'), input), followBtn), out);
+  out.addEventListener('scroll', () => {
+    const atBottom = out.scrollHeight - out.scrollTop - out.clientHeight < 40;
+    if (!atBottom && follow) { follow = false; paint(); } else if (atBottom && !follow) { follow = true; paint(); }
+  });
+  const note = (...kids) => out.append(h('div.note', kids));
+  const open = () => {
+    es = new EventSource(nodeUrl(`/api/containers/${encodeURIComponent(id)}/logs?passive=1`, targetNode));
+    es.onmessage = onLine;
+    es.addEventListener('end', () => { note('— fin du journal (conteneur arrêté) —'); es.close(); });
+    // Pas de reconnexion automatique : elle renverrait les 300 dernières lignes en double.
+    es.onerror = () => { es.close(); note('— connexion perdue — ', h('button.btn.sm', { onclick: () => { clear(out); count = 0; open(); } }, 'Recharger')); };
+  };
+  const onLine = e => {
+    let parsed;
+    try { parsed = JSON.parse(e.data); } catch { return; }
+    const { t, s, l } = parsed;
+    const ln = h('div.ln' + (s === 2 ? '.e' : ''), t ? h('time', timeOnly(t)) : null, h('span', l));
+    ln.dataset.t = l.toLowerCase();
+    if (filter && !ln.dataset.t.includes(filter)) ln.hidden = true;
+    out.append(ln);
+    if (++count > MAX) out.querySelector('.ln')?.remove();
+    if (follow) out.scrollTop = out.scrollHeight;
+  };
+  open();
+  return () => es?.close();
+}
+
+function jobView(j) {
+  const STATE = { queued: ['En attente', ''], running: ['En cours', '.update'], ok: ['Réussie', '.ok'], err: ['Échec', '.err'] };
+  const [lbl, cls] = STATE[j.state];
+  const pctVal = jobPct(j);
+  return h('div.job',
+    h('div.row', h('b', j.name), S.node === 'all' && j.nodeName ? h('span.chip.srvtag', j.nodeName) : null, h('span.chip' + cls, j.state === 'running' ? `${lbl} · ${pctVal} %` : lbl), j.by === 'automatique' ? h('span.chip.auto', 'automatique') : null, h('span.spacer'), h('span.faint', { style: 'font-size:12px' }, dateTime(j.at))),
+    j.state === 'running' ? h('div.job-prog', h('span.faint', jobPhase(j)), progressBar(pctVal)) : null,
+    j.steps.length ? h('div.steps', j.steps.map(s => h('div', h('time', timeOnly(s.at)), s.text))) : null,
+    j.result && j.state === 'ok' ? h('p.muted', { style: 'margin-top:8px;font-size:13px' }, `Résultat : ${j.result}`) : null,
+    j.error ? h('p.error', { style: 'margin-top:8px' }, j.error) : null,
+    j.logs?.length ? h('pre', j.logs.join('\n')) : null);
+}

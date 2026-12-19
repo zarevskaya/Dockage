@@ -1,0 +1,207 @@
+'use strict';
+/* Alertes : Gotify (serveur de notifications auto-hébergé, application Android) et e-mail, comme dans CometSSH.
+   Réglages dans db.notify :
+     { gotify: { enabled, url, secret },                                                 secret = jeton chiffré
+       email: { enabled, host, port, security, user, from, to: [], secret },             secret = mot de passe chiffré
+       events: { login, blocked, updates, interrupted } }
+   Évènements : connexion depuis un nouvel appareil, adresse ou appareil bloqué, mises à jour automatiques de la nuit
+   (résumé), mise à jour interrompue trouvée au démarrage. alert() n'échoue jamais (au pire : une ligne au journal). */
+const https = require('https');
+const { db, save, record } = require('./store');
+const secrets = require('./secrets');
+const { sendMail, validAddress } = require('./smtp');
+const { resolveTarget, pinnedLookup } = require('./net');
+
+const EVENTS = ['login', 'blocked', 'updates', 'interrupted', 'disks'];
+const SECURITY = ['auto', 'tls', 'starttls', 'none'];   // auto : TLS ou STARTTLS, détecté à l'envoi
+const DEFAULT_EVENTS = { login: true, blocked: true, updates: true, interrupted: true, disks: true };
+
+const cfg = () => db.notify || {};
+const events = () => ({ ...DEFAULT_EVENTS, ...(cfg().events || {}) });
+const gotifyCfg = () => cfg().gotify || { enabled: false, url: '' };
+const emailCfg = () => cfg().email || { enabled: false, host: '', port: 587, security: 'auto', user: '', from: '', to: [] };
+const token = () => secrets.open(gotifyCfg().secret, 'gotify') || '';
+const mailPass = () => secrets.open(emailCfg().secret, 'email') || '';
+const gotifyActive = () => !!(gotifyCfg().enabled && gotifyCfg().url && token());
+const emailActive = () => { const e = emailCfg(); return !!(e.enabled && e.host && e.port && e.from && e.to?.length && (!e.user || mailPass())); };
+
+/* ---------- Validation ---------- */
+const NOT_HTTPS = 'Gotify doit être en HTTPS (adresse en https://) : sans chiffrement, le jeton et vos alertes passeraient en clair sur le réseau';
+const NO_KEY = 'Pour enregistrer un jeton ou un mot de passe, ajoutez d’abord une clé SECRET_KEY dans le fichier .env de Dockage (créée par : openssl rand -hex 32), puis docker compose up -d';
+function cleanUrl(raw) {
+  if (typeof raw !== 'string' || raw.length > 500) return null;
+  let u; try { u = new URL(raw.trim()); } catch { return null; }
+  if (u.protocol !== 'https:' || u.username || u.password || u.search || u.hash) return null;
+  return u.href.replace(/\/+$/, '');
+}
+const validToken = t => typeof t === 'string' && /^[\x21-\x7e]{1,200}$/.test(t);
+const validPass = p => typeof p === 'string' && p.length >= 1 && p.length <= 200 && !/[\x00-\x1f\x7f]/.test(p);
+const validHost = h => typeof h === 'string' && h.length <= 253 && /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i.test(h);
+const bad = (field, message) => Object.assign(new Error(message), { status: 400, field });
+
+// Vérifie et enregistre les réglages venus de la page. Lance { status: 400, field } si quelque chose ne va pas.
+function setConfig(body) {
+  const g = body?.gotify || {}, m = body?.email || {}, ev = body?.events || {};
+  const cur = cfg();
+  // Gotify
+  const gotify = { enabled: g.enabled === true, url: '', secret: cur.gotify?.secret };
+  if (g.url) {
+    if (typeof g.url === 'string' && /^http:\/\//i.test(g.url.trim())) throw bad('gotify.url', NOT_HTTPS);
+    gotify.url = cleanUrl(g.url);
+    if (!gotify.url) throw bad('gotify.url', 'Adresse de Gotify invalide : attendu https://gotify.mondomaine.fr (sans identifiants ni paramètres)');
+  }
+  if (g.token !== undefined) {
+    if (g.token === '') delete gotify.secret;
+    else if (!validToken(g.token)) throw bad('gotify.token', 'Jeton Gotify invalide');
+    else if (!secrets.available()) throw bad('gotify.token', NO_KEY);
+    else gotify.secret = secrets.seal(g.token, 'gotify');
+  }
+  if (gotify.enabled && !gotify.url) throw bad('gotify.url', 'Indiquez l’adresse de Gotify');
+  if (gotify.enabled && !gotify.secret) throw bad('gotify.token', 'Indiquez le jeton de l’application Gotify');
+  // E-mail
+  const email = { enabled: m.enabled === true, host: '', port: 587, security: 'auto', user: '', from: '', to: [], secret: cur.email?.secret };
+  if (m.host) { if (!validHost(m.host)) throw bad('email.host', 'Serveur d’envoi invalide : un nom comme smtp.gmail.com'); email.host = m.host.toLowerCase(); }
+  if (m.port !== undefined) { if (!Number.isInteger(m.port) || m.port < 1 || m.port > 65535) throw bad('email.port', 'Port invalide (465 ou 587 le plus souvent)'); email.port = m.port; }
+  if (m.security !== undefined) { if (!SECURITY.includes(m.security)) throw bad('email.security', 'Chiffrement invalide'); email.security = m.security; }
+  if (m.user !== undefined) { if (typeof m.user !== 'string' || m.user.length > 200 || /[\x00-\x1f\x7f]/.test(m.user)) throw bad('email.user', 'Identifiant invalide'); email.user = m.user.trim(); }
+  if (m.from) { if (!validAddress(m.from)) throw bad('email.from', 'Adresse d’expédition invalide'); email.from = m.from; }
+  if (m.to !== undefined) {
+    const list = Array.isArray(m.to) ? m.to : String(m.to).split(/[\s,;]+/).filter(Boolean);
+    if (list.length > 10 || list.some(a => !validAddress(a))) throw bad('email.to', 'Destinataire invalide (10 adresses au plus, séparées par des virgules)');
+    email.to = list;
+  }
+  if (m.pass !== undefined) {
+    if (m.pass === '') delete email.secret;
+    else if (!validPass(m.pass)) throw bad('email.pass', 'Mot de passe invalide');
+    else if (!secrets.available()) throw bad('email.pass', NO_KEY);
+    else email.secret = secrets.seal(m.pass, 'email');
+  }
+  if (!email.user) delete email.secret;                    // sans identifiant, pas de mot de passe gardé
+  if (email.enabled && (!email.host || !email.from || !email.to.length)) throw bad(!email.host ? 'email.host' : !email.from ? 'email.from' : 'email.to', 'Indiquez le serveur d’envoi, l’expéditeur et au moins un destinataire');
+  if (email.enabled && email.user && !email.secret) throw bad('email.pass', 'Indiquez le mot de passe du compte d’envoi');
+  // Évènements
+  const evOut = { ...DEFAULT_EVENTS };
+  for (const k of EVENTS) if (typeof ev[k] === 'boolean') evOut[k] = ev[k];
+  if (!gotify.secret) delete gotify.secret;
+  if (!email.secret) delete email.secret;
+  db.notify = { gotify, email, events: evOut };
+  save();
+}
+
+// Ce que voit la page : jamais les secrets, seulement s'ils sont là.
+function view() {
+  const g = gotifyCfg(), e = emailCfg();
+  return {
+    secretKey: secrets.available(),
+    gotify: { enabled: !!g.enabled, url: g.url || '', hasToken: !!g.secret, readable: !g.secret || !!token() },
+    email: { enabled: !!e.enabled, host: e.host || '', port: e.port || 587, security: e.security || 'auto', user: e.user || '', from: e.from || '', to: e.to || [],
+      hasPassword: !!e.secret, readable: !e.secret || !!mailPass() },
+    events: events(),
+  };
+}
+
+/* ---------- Canaux ---------- */
+function postJsonPinned(u, addrs, headers, body, timeoutMs = 10000) {
+  return new Promise((resolve, reject) => {
+    const data = Buffer.from(body, 'utf8');
+    const req = https.request({
+      hostname: u.hostname, port: u.port || 443, path: u.pathname + u.search, method: 'POST',
+      lookup: pinnedLookup(addrs), autoSelectFamily: true,
+      headers: { ...headers, 'Content-Length': data.length },
+    }, res => {
+      res.resume();   // vide le corps pour libérer la connexion aussitôt
+      resolve({ status: res.statusCode || 0 });
+    });
+    req.setTimeout(timeoutMs, () => req.destroy(Object.assign(new Error('délai dépassé'), { name: 'TimeoutError' })));
+    req.on('error', reject);
+    req.end(data);
+  });
+}
+
+async function gotify({ title, message, priority = 5 }) {
+  const { url } = gotifyCfg(), tok = token();
+  if (!url || !tok) return { ok: false, error: gotifyCfg().secret && !tok ? 'jeton illisible (SECRET_KEY a changé ?) : saisissez-le à nouveau' : 'Gotify n’est pas configuré' };
+  if (!/^https:\/\//i.test(url)) return { ok: false, error: NOT_HTTPS };
+  const u = new URL(url + '/message');
+  const target = await resolveTarget(u.hostname);
+  if (target.error) return { ok: false, error: `Gotify : ${target.error}` };
+  try {
+    // Pas de redirection (https.request ne les suit pas) ; jeton en en-tête (absent des journaux d'un proxy).
+    const r = await postJsonPinned(u, target.addrs,
+      { 'Content-Type': 'application/json', 'X-Gotify-Key': tok },
+      JSON.stringify({ title: 'Dockage : ' + title, message, priority }));
+    if (r.status >= 200 && r.status < 300) return { ok: true };
+    if (r.status >= 300 && r.status < 400)
+      return { ok: false, error: 'Gotify a répondu par une redirection, refusée par sécurité : indiquez l’adresse exacte de Gotify, en https://' };
+    if (r.status === 401 || r.status === 403) return { ok: false, error: 'jeton refusé par Gotify : utilisez le jeton d’une « Application » (pas celui d’un client)' };
+    if (r.status === 404) return { ok: false, error: 'adresse incorrecte : Gotify ne répond pas à cet endroit (sans /message à la fin)' };
+    return { ok: false, error: `Gotify a répondu ${r.status}` };
+  } catch (e) {
+    const why = e.name === 'TimeoutError' ? 'délai dépassé' : (e.code || e.cause?.code) === 'ENOTFOUND' ? 'adresse introuvable'
+      : (e.code || e.cause?.code) === 'ECONNREFUSED' ? 'connexion refusée' : /certificate|self.signed|SSL/i.test(e.cause?.message || e.message) ? 'certificat HTTPS refusé' : (e.cause?.message || e.message);
+    return { ok: false, error: `Gotify injoignable (${why})` };
+  }
+}
+
+async function mail({ title, message }) {
+  const e = emailCfg(), pass = mailPass();
+  if (!e.host) return { ok: false, error: 'L’e-mail n’est pas configuré' };
+  if (e.user && !pass) return { ok: false, error: 'mot de passe illisible (SECRET_KEY a changé ?) : saisissez-le à nouveau' };
+  const target = await resolveTarget(e.host);
+  if (target.error) return { ok: false, error: `serveur d’envoi : ${target.error}` };
+  return sendMail({ host: e.host, lookup: pinnedLookup(target.addrs), port: e.port, security: e.security, user: e.user, pass, from: e.from, to: e.to,
+    subject: '[Dockage] ' + title,
+    text: `${message}\n\n--\nDockage · pour changer ces alertes : Réglages › Alertes.` });
+}
+
+const CHANNELS = [
+  { id: 'gotify', label: 'Gotify', on: gotifyActive, send: gotify },
+  { id: 'email', label: 'e-mail', on: emailActive, send: mail },
+];
+
+// Message d'essai sur un canal, avec les réglages enregistrés (même s'il n'est pas encore activé).
+const sendTest = channel => (channel === 'gotify' ? gotify : mail)({ title: 'Essai', message: 'Ceci est une alerte d’essai de Dockage. Si vous la lisez, tout fonctionne.' });
+
+// Alerte sur chaque canal actif, si l'évènement est coché. Un échec est noté au journal, au plus une fois par heure et par canal.
+const lastFail = {};
+async function alert(event, msg) {
+  try {
+    if (!events()[event]) return;
+    await Promise.all(CHANNELS.filter(c => c.on()).map(async c => {
+      const r = await c.send(msg);
+      if (!r.ok && Date.now() - (lastFail[c.id] || 0) > 3600e3) { lastFail[c.id] = Date.now(); record('alerte non envoyée', `${c.label} : ${r.error}`, '', 'err'); }
+    }));
+  } catch (e) { record('alerte non envoyée', e.message, '', 'err'); }
+}
+
+/* Alertes de sécurité répétables (adresses bloquées…) : au plus une par quart d'heure. Les suivantes sont comptées
+   (mémoire bornée : le nombre et les 10 dernières) et envoyées en un résumé à la fin du quart d'heure, même si
+   l'attaque s'est arrêtée entre-temps. Un attaquant ne peut ni vous inonder de messages, ni faire grossir la mémoire. */
+let lastBlocked = 0, held = { count: 0, last: [] }, flushTimer = null;
+function sendBlocked(count, list) {
+  const message = count === 1 ? list[0]
+    : `${count} évènements depuis la dernière alerte. Les derniers :\n- ${list.join('\n- ')}`;
+  api.alert('blocked', { title: 'Essais de connexion refusés', message: message + '\n\nSi ce n’est pas vous, quelqu’un essaie d’entrer dans Dockage.', priority: 7 });
+}
+function flushBlocked() {
+  flushTimer = null;
+  if (!held.count) return;
+  const { count, last } = held; held = { count: 0, last: [] };
+  lastBlocked = Date.now();
+  sendBlocked(count, last);
+  flushTimer = setTimeout(flushBlocked, api.quietMs); flushTimer.unref?.();
+}
+function blocked(text) {
+  if (Date.now() - lastBlocked >= api.quietMs && !flushTimer) {
+    lastBlocked = Date.now();
+    sendBlocked(1, [text]);
+    flushTimer = setTimeout(flushBlocked, api.quietMs); flushTimer.unref?.();
+    return;
+  }
+  held.count++;
+  held.last.push(text); if (held.last.length > 10) held.last.shift();
+}
+const heldSize = () => held.last.length;
+
+// api.alert (et non alert) : remplaçable dans les tests ; quietMs : le quart d'heure, raccourci dans les tests.
+const api = module.exports = { EVENTS, SECURITY, setConfig, view, sendTest, alert, blocked, heldSize, quietMs: 15 * 60e3, gotifyActive, emailActive };

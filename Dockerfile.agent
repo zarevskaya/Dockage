@@ -1,0 +1,22 @@
+FROM node:24-alpine
+
+LABEL org.opencontainers.image.title="dockage-agent"
+
+RUN apk upgrade --no-cache && apk add --no-cache su-exec tzdata
+
+WORKDIR /app
+
+COPY package.json ./
+COPY src/config.js src/core.js src/disks.js src/docker.js src/envcheck.js src/hostcpu.js src/images.js src/net.js src/pick.js src/recreate.js src/registry.js src/stats.js src/util.js src/ws.js ./src/
+COPY agent/agent.js agent/self-update.js agent/entrypoint-agent.sh ./agent/
+
+RUN chmod +x /app/agent/entrypoint-agent.sh && mkdir -p /app/data
+
+ENV NODE_ENV=production \
+    DATA_DIR=/app/data \
+    AGENT_ALIVE_FILE=/tmp/dockage-agent.alive
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD ["node", "-e", "const fs=require('fs');const t=Number(fs.readFileSync('/tmp/dockage-agent.alive','utf8'));process.exit(Date.now()-t<90000?0:1)"]
+
+ENTRYPOINT ["/app/agent/entrypoint-agent.sh"]

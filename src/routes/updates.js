@@ -1,0 +1,197 @@
+'use strict';
+// Mises à jour : vérification, lancement unitaire ou groupé (multi-serveurs), auto nocturne, horaires, file de jobs et reprises.
+const docker = require('../docker');
+const checks = require('../checks');
+const jobs = require('../jobs');
+const { pickUpdates } = require('../pick');
+const interrupted = require('../interrupted');
+const core = require('../core');
+const { SELF_LABEL } = require('../updater');
+const { db, save, audit } = require('../store');
+const settings = require('../settings');
+const agents = require('../agents');
+const { nodeOf, fail, failNode, FANOUT_TIMEOUT_MS } = require('./containers');
+
+async function queueLocalUpdates(requestedNames, ip) {
+  const list = await docker.containers();
+  const available = list
+    .filter(c => !c.Labels?.[SELF_LABEL] && db.checks[core.nameOf(c)]?.state === 'update')
+    .map(core.nameOf);
+  const names = pickUpdates(available, requestedNames);
+  for (const n of names) jobs.queueUpdate(n, { ip });
+  return names;
+}
+
+module.exports = router => {
+  router.post('/api/updates/check', async ({ send, q }) => {
+    const node = nodeOf(q);
+    if (node === 'all') {
+      const online = agents.listAgents().filter(a => a.online);
+      const tasks = [
+        checks.checkAll().then(
+          () => ({ id: 'local', name: 'Local', ok: true }),
+          e => ({ id: 'local', name: 'Local', ok: false, error: e.message }),
+        ),
+        ...online.map(a => agents.call(a.id, 'updates.check', {}, { timeout: 120000 }).then(
+          () => ({ id: a.id, name: a.name, ok: true }),
+          e => ({ id: a.id, name: a.name, ok: false, error: e.message }),
+        )),
+      ];
+      const results = await Promise.all(tasks);
+      return send(200, { results, lastRun: Date.now(), running: false });
+    }
+    if (node) { try { return send(200, await agents.call(node, 'updates.check', {}, { timeout: 120000 })); } catch (e) { return failNode(send, e); } }
+    try { await checks.checkAll(); send(200, checks.status()); } catch (e) { send(502, { error: e.message }); }
+  });
+
+  router.post(/^\/api\/containers\/([^/]+)\/update$/, async ({ req, send, params: [name], ip, q }) => {
+    if (!core.NAME_RE.test(name)) return send(400, { error: 'Nom de conteneur invalide' });
+    const node = nodeOf(q);
+    if (node) {
+      try {
+        const a = agents.getAgent(node);
+        const r = await agents.call(node, 'container.update', { name });
+        audit(req, 'mise à jour demandée', `[${a?.name || node}] ${name}`);
+        return send(200, r);
+      } catch (e) { return failNode(send, e); }
+    }
+    const job = jobs.queueUpdate(name, { ip });
+    audit(req, 'mise à jour demandée', name);
+    send(200, { job: job.id });
+  });
+
+  // Toutes les mises à jour disponibles, ou seulement la sélection (body.names) cochée sur la page Mises à jour.
+  router.post('/api/updates/all', async ({ req, send, ip, body, q }) => {
+    const node = nodeOf(q);
+    if (node === 'all') {
+      let targets;
+      if (body.targets !== undefined) {
+        if (!Array.isArray(body.targets) || body.targets.length > 65) {
+          return send(400, { error: 'Liste de serveurs invalide' });
+        }
+        const seenNodes = new Set();
+        targets = [];
+        for (const t of body.targets) {
+          if (!t || typeof t !== 'object' || typeof t.node !== 'string') {
+            return send(400, { error: 'Cible de mise à jour invalide' });
+          }
+          if (t.node !== 'local' && !agents.AGENT_ID_RE.test(t.node)) {
+            return send(400, { error: 'Identifiant de serveur invalide' });
+          }
+          if (seenNodes.has(t.node)) continue;
+          seenNodes.add(t.node);
+          if (t.names !== undefined) {
+            try { pickUpdates([], t.names); } catch (e) { return send(e.status || 400, { error: e.message }); }
+          }
+          targets.push({ node: t.node, names: t.names });
+        }
+      } else {
+        const writableAgents = agents.listAgents().filter(a => a.online && !a.readOnly);
+        targets = [{ node: 'local', names: undefined }, ...writableAgents.map(a => ({ node: a.id, names: undefined }))];
+      }
+
+      const queued = [], errors = [], auditParts = [];
+      await Promise.all(targets.map(async t => {
+        if (t.node === 'local') {
+          try {
+            const names = await queueLocalUpdates(t.names, ip);
+            for (const n of names) queued.push({ node: 'local', nodeName: 'Local', name: n });
+            if (names.length) auditParts.push(`[Local] ${names.join(', ')}`);
+          } catch (e) {
+            errors.push({ node: 'local', nodeName: 'Local', error: e.message });
+          }
+          return;
+        }
+        const a = agents.getAgent(t.node);
+        const label = a?.name || t.node;
+        try {
+          const r = await agents.call(t.node, 'updates.all', { names: t.names });
+          const names = Array.isArray(r?.queued) ? r.queued : [];
+          for (const n of names) queued.push({ node: t.node, nodeName: label, name: n });
+          if (names.length) auditParts.push(`[${label}] ${names.join(', ')}`);
+        } catch (e) {
+          errors.push({ node: t.node, nodeName: label, error: e.message });
+        }
+      }));
+
+      if (auditParts.length) {
+        audit(req, body.targets ? 'mettre à jour la sélection (multi-serveurs)' : 'tout mettre à jour (multi-serveurs)', auditParts.join(' · '));
+      }
+      return send(200, { queued, errors });
+    }
+    if (node) {
+      try {
+        const a = agents.getAgent(node);
+        const r = await agents.call(node, 'updates.all', { names: body.names });
+        if (r?.queued?.length) audit(req, body.names ? 'mettre à jour la sélection' : 'tout mettre à jour', `[${a?.name || node}] ${r.queued.join(', ')}`);
+        return send(200, r);
+      } catch (e) { return failNode(send, e); }
+    }
+    let list;
+    try { list = await docker.containers(); } catch (e) { return fail(send, e); }
+    const available = list
+      .filter(c => !c.Labels?.[SELF_LABEL] && db.checks[core.nameOf(c)]?.state === 'update')
+      .map(core.nameOf);
+    let names;
+    try { names = pickUpdates(available, body.names); } catch (e) { return send(e.status || 400, { error: e.message }); }
+    for (const n of names) jobs.queueUpdate(n, { ip });
+    if (names.length) audit(req, body.names ? 'mettre à jour la sélection' : 'tout mettre à jour', names.join(', '));
+    send(200, { queued: names });
+  });
+
+  router.put(/^\/api\/containers\/([^/]+)\/auto$/, ({ req, send, params: [name], body, q }) => {
+    if (!core.NAME_RE.test(name)) return send(400, { error: 'Nom de conteneur invalide' });
+    if (nodeOf(q)) return send(400, { error: 'Les mises à jour automatiques nocturnes sont disponibles uniquement sur le serveur local.' });
+    if (body.auto) db.auto[name] = true; else delete db.auto[name];
+    save();
+    audit(req, body.auto ? 'mise à jour automatique activée' : 'mise à jour automatique désactivée', name);
+    send(200, { auto: !!db.auto[name] });
+  });
+
+  router.put('/api/schedule', ({ req, send, body }) => {
+    try {
+      const s = settings.set(body);
+      audit(req, 'horaires modifiés', `recherche toutes les ${s.checkHours} h, nuit à ${s.autoTime}, délai ${s.autoDelay} j`, 'ok');
+      send(200, s);
+    } catch (e) { if (e.status !== 400) throw e; send(400, { error: e.message }); }
+  });
+  router.post('/api/schedule/reset', ({ req, send }) => {
+    const s = settings.reset();
+    audit(req, 'horaires : retour aux valeurs du .env', `recherche toutes les ${s.checkHours} h, nuit à ${s.autoTime}, délai ${s.autoDelay} j`, 'ok');
+    send(200, s);
+  });
+
+  router.get('/api/jobs', async ({ send, q }) => {
+    const node = nodeOf(q);
+    if (node === 'all') {
+      const online = agents.listAgents().filter(a => a.online);
+      const localJobs = jobs.list().map(j => ({ ...j, nodeId: 'local', nodeName: 'Local' }));
+      const remoteLists = await Promise.all(online.map(a =>
+        agents.call(a.id, 'jobs', {}, { timeout: FANOUT_TIMEOUT_MS }).then(
+          list => (Array.isArray(list) ? list : []).map(j => ({ ...j, nodeId: a.id, nodeName: a.name })),
+          () => [],
+        ),
+      ));
+      const merged = [...localJobs, ...remoteLists.flat()]
+        .sort((a, b) => (b.at || 0) - (a.at || 0))
+        .slice(0, 60);
+      return send(200, merged);
+    }
+    if (node) { try { return send(200, await agents.call(node, 'jobs')); } catch (e) { return failNode(send, e); } }
+    send(200, jobs.list());
+  });
+
+  router.post(/^\/api\/interrupted\/([^/]+)\/(restore|keep)$/, async ({ req, send, params: [name, action] }) => {
+    if (!core.NAME_RE.test(name)) return send(400, { error: 'Nom de conteneur invalide' });
+    try {
+      if (action === 'restore') {
+        const r = await interrupted.restore(name);
+        audit(req, 'mise à jour interrompue : ancien conteneur remis en place', `${name}${r.removedNew ? ' (nouveau supprimé)' : ''}`, 'ok');
+      } else {
+        await interrupted.keep(name);
+        audit(req, 'mise à jour interrompue : nouvelle version gardée', name, 'ok');
+      }
+      send(200, {});
+    } catch (e) { send(e.status === 404 ? 404 : e.status === 409 ? 409 : 502, { error: e.message }); }
+  });
+};

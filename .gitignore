@@ -1,0 +1,12 @@
+node_modules/
+data/
+agent-data/
+agent/agent-data/
+.env
+.env.*
+!.env.example
+test/
+*.bak
+.sauvegardes/
+*.log
+.DS_Store

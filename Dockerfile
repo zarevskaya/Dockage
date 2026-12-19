@@ -1,0 +1,19 @@
+# Node 24 : version LTS maintenue jusqu'en avril 2028.
+FROM node:24-alpine
+# Nom gardé par les anciennes versions de l'image après une reconstruction (page Nettoyage : « ancienne version de dockage »).
+LABEL org.opencontainers.image.title="dockage"
+# Derniers correctifs de sécurité d'Alpine, même s'ils sont plus récents que l'image node:24-alpine.
+# su-exec : lâcher les droits root au démarrage ; tzdata : heure locale (TZ) pour les mises à jour de la nuit.
+RUN apk upgrade --no-cache && apk add --no-cache su-exec tzdata
+WORKDIR /app
+COPY package.json package-lock.json ./
+ENV NODE_ENV=production
+RUN npm ci --omit=dev && npm cache clean --force
+COPY server.js ./
+COPY src ./src
+COPY public ./public
+COPY entrypoint.sh /usr/local/bin/entrypoint.sh
+RUN chmod 755 /usr/local/bin/entrypoint.sh && mkdir data
+EXPOSE 3000
+ENTRYPOINT ["entrypoint.sh"]
+CMD ["node","server.js"]

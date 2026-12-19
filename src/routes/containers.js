@@ -1,0 +1,425 @@
+'use strict';
+// Conteneurs : liste, détails, démarrer/arrêter, journaux en direct, consommation, sauvegardes et journal d'activité.
+const docker = require('../docker');
+const checks = require('../checks');
+const stats = require('../stats');
+const hostcpu = require('../hostcpu');
+const disks = require('../disks');
+const backup = require('../backup');
+const interrupted = require('../interrupted');
+const proxycheck = require('../proxycheck');
+const core = require('../core');
+const { SELF_LABEL, blocker } = require('../updater');
+const { db, audit, recentLog } = require('../store');
+const sessions = require('../sessions');
+const settings = require('../settings');
+const ui = require('../ui');
+const agents = require('../agents');
+
+const ID = '([a-f0-9]{12,64})';
+const FANOUT_TIMEOUT_MS = 8000;
+const nodeOf = q => {
+  const n = q?.get('node');
+  return n && n !== 'local' ? n : null;
+};
+const ALLOWED_NODE_STATUS = new Set([400, 403, 404, 409, 429, 502, 503, 504]);
+const failNode = (send, e) => send(
+  Number.isInteger(e.status) && ALLOWED_NODE_STATUS.has(e.status) ? e.status : 502,
+  { error: String(e.message || 'Erreur du serveur distant').slice(0, 300) },
+);
+const fail = (send, e) => send(e.status === 404 ? 404 : e.status === 409 ? 409 : 502, { error: e.message });
+
+const VALID_STATES = new Set(['running', 'exited', 'created', 'restarting', 'paused', 'dead', 'removing']);
+const VALID_HEALTH = new Set(['healthy', 'unhealthy', 'starting']);
+const VALID_CHECK_STATES = new Set(['update', 'uptodate', 'local', 'pinned', 'error']);
+
+function sanitizeRemoteHost(h, fallback = {}) {
+  const src = h && typeof h === 'object' ? h : {};
+  return {
+    name: String(src.name || fallback.hostname || '').slice(0, 128),
+    version: String(src.version || fallback.dockerVersion || '').slice(0, 64),
+    os: String(src.os || '').slice(0, 128),
+    cpus: Math.max(0, Math.min(4096, Number(src.cpus ?? fallback.cpus) || 0)),
+    mem: Math.max(0, Number(src.mem ?? fallback.mem) || 0),
+    images: Math.max(0, Number(src.images) || 0),
+  };
+}
+
+function sanitizeRemoteContainer(c, { nodeId, nodeName, readOnly, nodeCpus, nodeMem }) {
+  if (!c || typeof c !== 'object' || !core.ID_RE.test(String(c.id || ''))) return null;
+  const name = String(c.name || '').slice(0, 255);
+  if (!core.NAME_RE.test(name)) return null;
+  const state = VALID_STATES.has(c.state) ? c.state : 'exited';
+  const health = VALID_HEALTH.has(c.health) ? c.health : null;
+  const ports = Array.isArray(c.ports)
+    ? c.ports.slice(0, 64)
+      .filter(p => p && typeof p === 'object' && Number.isInteger(p.public) && p.public > 0 && p.public <= 65535)
+      .map(p => ({ public: p.public, private: Number.isInteger(p.private) ? p.private : 0, type: String(p.type || 'tcp').slice(0, 8) }))
+    : [];
+  let check = null;
+  if (c.check && typeof c.check === 'object' && VALID_CHECK_STATES.has(c.check.state)) {
+    check = {
+      state: c.check.state,
+      ref: typeof c.check.ref === 'string' ? c.check.ref.slice(0, 300) : undefined,
+      at: Number.isFinite(c.check.at) ? c.check.at : undefined,
+      ...(c.check.error ? { error: String(c.check.error).slice(0, 300) } : {}),
+      ...(Number.isFinite(c.check.seenAt) ? { seenAt: c.check.seenAt } : {}),
+    };
+  }
+  return {
+    id: c.id,
+    name,
+    image: String(c.image || '').slice(0, 300),
+    state,
+    status: String(c.status || '').slice(0, 120),
+    created: Number.isFinite(c.created) ? c.created : 0,
+    health,
+    ports,
+    project: typeof c.project === 'string' ? c.project.slice(0, 128) : null,
+    service: typeof c.service === 'string' ? c.service.slice(0, 128) : null,
+    self: !!c.self,
+    auto: false,
+    check,
+    nodeId,
+    nodeName,
+    readOnly: !!readOnly,
+    nodeCpus: nodeCpus || 1,
+    nodeMem: nodeMem || 0,
+  };
+}
+
+db.auto = Object.assign(Object.create(null), db.auto || {});
+const summary = c => {
+  const name = core.nameOf(c);
+  return core.formatSummary(c, { check: db.checks[name] || null, auto: !!db.auto[name], selfLabels: [SELF_LABEL] });
+};
+
+async function fetchLocalOverview() {
+  const [list, info] = await Promise.all([docker.containers(), docker.info()]);
+  const st = checks.status();
+  const host = { name: info.Name, version: info.ServerVersion, os: info.OperatingSystem, cpus: info.NCPU, mem: info.MemTotal, images: info.Images };
+  const containers = list.map(summary).sort((a, b) => a.name.localeCompare(b.name));
+  return {
+    host,
+    containers,
+    lastCheck: st.lastRun || 0,
+    checking: !!st.running,
+    interrupted: interrupted.list(list),
+  };
+}
+
+let streams = 0;
+const STREAMS_MAX = 20;
+const openStreams = new Map();   // sid → Set(fonction de fermeture)
+sessions.onEnd(sid => { for (const close of openStreams.get(sid) || []) close(); openStreams.delete(sid); });
+
+module.exports = router => {
+  router.get('/api/overview', async ({ send, q }) => {
+    const node = nodeOf(q);
+    if (node === 'all') {
+      const nodes = [];
+      const containers = [];
+      let localHost = null, localInterrupted = [], localLastCheck = 0;
+      try {
+        const loc = await fetchLocalOverview();
+        localHost = loc.host;
+        localLastCheck = loc.lastCheck;
+        localInterrupted = loc.interrupted;
+        const runningCount = loc.containers.filter(c => c.state === 'running').length;
+        const updatesCount = loc.containers.filter(c => c.check?.state === 'update' && !c.self).length;
+        nodes.push({
+          id: 'local', name: 'Local', online: true, readOnly: false,
+          host: localHost, lastCheck: localLastCheck, checking: loc.checking,
+          containersCount: loc.containers.length, runningCount, updatesCount,
+        });
+        for (const c of loc.containers) {
+          containers.push({ ...c, nodeId: 'local', nodeName: 'Local', readOnly: false, nodeCpus: localHost.cpus || 1, nodeMem: localHost.mem || 0 });
+        }
+      } catch (e) {
+        nodes.push({ id: 'local', name: 'Local', online: false, readOnly: false, error: e.message, containersCount: 0, runningCount: 0, updatesCount: 0 });
+      }
+
+      const agentList = agents.listAgents();
+      const remoteResults = await Promise.all(agentList.map(async a => {
+        if (!a.online) {
+          return {
+            meta: {
+              id: a.id, name: a.name, online: false, readOnly: a.readOnly, error: 'Hors ligne',
+              containersCount: a.containers ?? 0, runningCount: a.running ?? 0, updatesCount: a.updates ?? 0,
+            },
+            containers: [],
+          };
+        }
+        try {
+          const data = agents.syncOverview(a.id, await agents.call(a.id, 'overview', {}, { timeout: FANOUT_TIMEOUT_MS }));
+          const ro = !!(a.readOnly || data.readOnly);
+          const host = sanitizeRemoteHost(data.host, a);
+          const list = (Array.isArray(data.containers) ? data.containers : [])
+            .map(c => sanitizeRemoteContainer(c, { nodeId: a.id, nodeName: a.name, readOnly: ro, nodeCpus: host.cpus || 1, nodeMem: host.mem || 0 }))
+            .filter(Boolean);
+          const runningCount = list.filter(c => c.state === 'running').length;
+          const updatesCount = list.filter(c => c.check?.state === 'update' && !c.self).length;
+          return {
+            meta: {
+              id: a.id, name: a.name, online: true, readOnly: ro,
+              host, lastCheck: Number.isFinite(data.lastCheck) ? data.lastCheck : 0, checking: !!data.checking,
+              containersCount: list.length, runningCount, updatesCount,
+            },
+            containers: list,
+          };
+        } catch (e) {
+          return {
+            meta: {
+              id: a.id, name: a.name, online: false, readOnly: a.readOnly, error: e.message,
+              containersCount: a.containers ?? 0, runningCount: a.running ?? 0, updatesCount: a.updates ?? 0,
+            },
+            containers: [],
+          };
+        }
+      }));
+
+      for (const r of remoteResults) {
+        nodes.push(r.meta);
+        containers.push(...r.containers);
+      }
+
+      const lastChecks = nodes.filter(n => n.online && n.lastCheck).map(n => n.lastCheck);
+      const lastCheck = lastChecks.length ? Math.max(...lastChecks) : localLastCheck;
+      const checking = nodes.some(n => n.online && n.checking);
+      const totalCpus = nodes.reduce((s, n) => s + (n.online ? (n.host?.cpus || 0) : 0), 0);
+      const totalMem = nodes.reduce((s, n) => s + (n.online ? (n.host?.mem || 0) : 0), 0);
+
+      return send(200, {
+        node: { id: 'all', name: 'Tous les serveurs', readOnly: false },
+        nodes,
+        host: { name: 'Tous les serveurs', version: localHost?.version || '', cpus: totalCpus || 1, mem: totalMem },
+        containers,
+        lastCheck,
+        checking,
+        interrupted: localInterrupted,
+        proxy: proxycheck.info(),
+        schedule: settings.forDisplay(),
+        startPage: ui.getStartPage(),
+      });
+    }
+    if (node) {
+      try {
+        const a = agents.getAgent(node);
+        const data = agents.syncOverview(node, await agents.call(node, 'overview'));
+        const ro = !!(a?.readOnly || data.readOnly);
+        const host = sanitizeRemoteHost(data.host, a || {});
+        const containers = (Array.isArray(data.containers) ? data.containers : [])
+          .map(c => sanitizeRemoteContainer(c, { nodeId: node, nodeName: a?.name || node, readOnly: ro, nodeCpus: host.cpus || 1, nodeMem: host.mem || 0 }))
+          .filter(Boolean);
+        return send(200, {
+          host,
+          containers,
+          lastCheck: Number.isFinite(data.lastCheck) ? data.lastCheck : 0,
+          checking: !!data.checking,
+          interrupted: [],
+          proxy: null,
+          readOnly: ro,
+          node: { id: node, name: a?.name || node, readOnly: ro },
+          schedule: settings.forDisplay(),
+          startPage: ui.getStartPage(),
+        });
+      } catch (e) { return failNode(send, e); }
+    }
+    try {
+      const loc = await fetchLocalOverview();
+      send(200, {
+        ...loc,
+        proxy: proxycheck.info(),
+        schedule: settings.forDisplay(),
+        startPage: ui.getStartPage(),
+      });
+    } catch (e) { send(502, { error: e.message }); }
+  });
+
+  /* Dockage lui-même (audit 2, point 3) : version de Node.js et âge de son image (correctifs de sécurité). */
+  router.get('/api/self', async ({ send }) => {
+    let imageAge = null, dir = null;
+    try {
+      const me = (await docker.containers()).find(c => c.Labels?.[SELF_LABEL]);
+      if (me) {
+        const wd = me.Labels['com.docker.compose.project.working_dir'];
+        if (typeof wd === 'string' && /^\/[A-Za-z0-9._\/-]{1,300}$/.test(wd)) dir = wd;
+        const img = await docker.inspectImage((await docker.inspect(me.Id)).Image);
+        const t = typeof img.Created === 'number' ? img.Created * 1000 : Date.parse(img.Created);
+        if (Number.isFinite(t)) imageAge = Math.max(0, Math.floor((Date.now() - t) / 86400e3));
+      }
+    } catch {}
+    send(200, { node: process.version, imageAge, old: imageAge !== null && imageAge > 30, dir });
+  });
+
+  router.get(new RegExp(`^/api/containers/${ID}$`), async ({ send, params: [id], q }) => {
+    const node = nodeOf(q);
+    if (node) {
+      try { return send(200, await agents.call(node, 'inspect', { id })); }
+      catch (e) { return failNode(send, e); }
+    }
+    try {
+      const i = await docker.inspect(id);
+      send(200, core.formatInspect(i, { blockerFn: blocker }));
+    } catch (e) { fail(send, e); }
+  });
+
+  for (const action of ['start', 'stop', 'restart']) {
+    router.post(new RegExp(`^/api/containers/${ID}/${action}$`), async ({ req, send, params: [id], q }) => {
+      const node = nodeOf(q);
+      if (node) {
+        try {
+          const a = agents.getAgent(node);
+          const r = await agents.call(node, 'container.' + action, { id });
+          audit(req, { start: 'démarrage', stop: 'arrêt', restart: 'redémarrage' }[action], `[${a?.name || node}] ${r?.name || id.slice(0, 12)}`);
+          return send(200, {});
+        } catch (e) { return failNode(send, e); }
+      }
+      try {
+        const i = await docker.inspect(id);
+        if (action !== 'start' && i.Config?.Labels?.[SELF_LABEL]) return send(409, { error: 'Dockage ne peut pas s’arrêter lui-même depuis son interface.' });
+        await docker[action](id);
+        audit(req, { start: 'démarrage', stop: 'arrêt', restart: 'redémarrage' }[action], i.Name.replace(/^\//, ''));
+        send(200, {});
+      } catch (e) { if (e.status === 304) return send(200, {}); fail(send, e); }
+    });
+  }
+
+  // Journaux en direct (Server-Sent Events) : les 300 dernières lignes, puis la suite au fil de l'eau.
+  router.get(new RegExp(`^/api/containers/${ID}/logs$`), async ({ req, res, send, params: [id], q, sid }) => {
+    if (streams >= STREAMS_MAX) return send(429, { error: 'Trop de journaux ouverts en même temps' });
+    streams++;
+    let released = false;
+    const release = () => { if (!released) { released = true; streams--; } };
+    const asked = q.get('tail'), tail = /^\d{1,9}$/.test(asked || '') && +asked >= 1 ? Math.min(5000, +asked) : 300;
+    const node = nodeOf(q);
+
+    if (node) {
+      let closeRemote = null, closed = false, endedEarly = false, ping = null;
+      const early = [];
+      const writeSse = chunk => { if (!closed && !res.writableEnded && !res.destroyed) res.write(chunk); };
+      const close = () => {
+        if (closed) return;
+        closed = true;
+        release();
+        if (ping) clearInterval(ping);
+        try { closeRemote?.(); } catch {}
+        if (!res.writableEnded && !res.destroyed) res.end();
+        const set = openStreams.get(sid); set?.delete(close); if (set && !set.size) openStreams.delete(sid);
+      };
+      try {
+        closeRemote = await agents.openLogStream(node, {
+          containerId: id,
+          tail,
+          onLine: line => {
+            if (closed) return;
+            const frame = `data: ${JSON.stringify(line)}\n\n`;
+            if (res.headersSent) writeSse(frame);
+            else if (early.length < 5000) early.push(frame);
+          },
+          onEnd: () => {
+            if (closed) return;
+            if (!res.headersSent) { endedEarly = true; return; }
+            writeSse('event: end\ndata: {}\n\n');
+            close();
+          },
+        });
+      } catch (e) {
+        release();
+        return failNode(send, e);
+      }
+      if (closed || res.destroyed || req.socket.destroyed || !sessions.alive(sid)) return close();
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
+      writeSse(': ok\n\n');
+      for (const frame of early) writeSse(frame);
+      early.length = 0;
+      if (endedEarly) { writeSse('event: end\ndata: {}\n\n'); return close(); }
+      ping = setInterval(() => writeSse(': ping\n\n'), 25000);
+      if (!openStreams.has(sid)) openStreams.set(sid, new Set());
+      openStreams.get(sid).add(close);
+      req.on('close', close);
+      res.on('close', close);
+      res.on('error', close);
+      return;
+    }
+
+    let info, up;
+    try { info = await docker.inspect(id); up = await docker.logStream(id, { tail }); }
+    catch (e) { release(); return fail(send, e); }
+    if (up.statusCode >= 400) { release(); up.resume(); return send(502, { error: 'Journaux indisponibles' }); }
+    if (res.destroyed || req.socket.destroyed) { release(); up.destroy(); return; }
+    let closed = false;
+    const writeSse = chunk => { if (!closed && !res.writableEnded && !res.destroyed) res.write(chunk); };
+    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
+    writeSse(': ok\n\n');
+    const d = docker.demux(!!info.Config?.Tty, (line, stream) => {
+      const m = /^(\S+Z) (.*)$/s.exec(line);
+      writeSse(`data: ${JSON.stringify({ t: m?.[1] || null, s: stream, l: m ? m[2] : line })}\n\n`);
+    });
+    const ping = setInterval(() => writeSse(': ping\n\n'), 25000);
+    const close = () => {
+      if (closed) return; closed = true; release(); clearInterval(ping); up.destroy();
+      if (!res.writableEnded && !res.destroyed) res.end();
+      const set = openStreams.get(sid); set?.delete(close); if (set && !set.size) openStreams.delete(sid);
+    };
+    if (!sessions.alive(sid)) return close();
+    if (!openStreams.has(sid)) openStreams.set(sid, new Set());
+    openStreams.get(sid).add(close);
+    up.on('data', c => d.push(c));
+    up.on('end', () => { d.end(); writeSse('event: end\ndata: {}\n\n'); close(); });
+    up.on('error', close);
+    req.on('close', close);
+    res.on('close', close);
+    res.on('error', close);
+  });
+
+  router.get('/api/stats', async ({ send, q }) => {
+    const node = nodeOf(q);
+    if (node === 'all') {
+      const online = agents.listAgents().filter(a => a.online);
+      const [localSnap, ...remoteSnaps] = await Promise.all([
+        stats.snapshot().catch(() => ({})),
+        ...online.map(a => agents.call(a.id, 'stats', {}, { timeout: FANOUT_TIMEOUT_MS }).catch(() => ({}))),
+      ]);
+      return send(200, Object.assign({}, localSnap, ...remoteSnaps));
+    }
+    if (node) { try { return send(200, await agents.call(node, 'stats')); } catch (e) { return failNode(send, e); } }
+    send(200, await stats.snapshot());
+  });
+
+  router.get('/api/host', async ({ send, q }) => {
+    const node = nodeOf(q);
+    if (node === 'all') return send(200, { cores: 0, history: [] });
+    if (node) { try { return send(200, await agents.call(node, 'host')); } catch (e) { return failNode(send, e); } }
+    send(200, await hostcpu.snapshot());
+  });
+
+  router.get('/api/backups', ({ send }) => send(200, { list: backup.get().list() }));
+  let lastManual = 0;
+  router.post('/api/backups', ({ req, send }) => {
+    if (Date.now() - lastManual < 60e3) return send(429, { error: 'Une sauvegarde vient d’être faite : réessayez dans une minute.' });
+    try {
+      const r = backup.get().make('manuelle');
+      if (r.ok) {
+        lastManual = Date.now();
+        audit(req, 'sauvegarde des réglages', r.name, 'ok');
+      }
+      send(200, { made: r.ok, reason: r.reason || null });
+    } catch (e) { send(500, { error: `Sauvegarde impossible : ${e.message}` }); }
+  });
+
+  router.get('/api/disks', async ({ send, q }) => {
+    const node = nodeOf(q);
+    if (node === 'all') return send(200, { visible: false, alert: 90, list: [] });
+    if (node) { try { return send(200, await agents.call(node, 'disks')); } catch (e) { return failNode(send, e); } }
+    send(200, await disks.snapshot());
+  });
+
+  router.get('/api/log', ({ send }) => send(200, recentLog(300)));
+};
+
+module.exports.summary = summary;
+module.exports.nodeOf = nodeOf;
+module.exports.fail = fail;
+module.exports.failNode = failNode;
+module.exports.FANOUT_TIMEOUT_MS = FANOUT_TIMEOUT_MS;

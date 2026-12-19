@@ -1,0 +1,57 @@
+# Nom du projet : conteneur, réseau et image s'appellent « dockage », quel que soit le nom du dossier.
+name: dockage
+
+services:
+  dockage:
+    build: .
+    image: dockage
+    container_name: ${CONTAINER_NAME:-dockage}
+    restart: unless-stopped
+    init: true
+    ports:
+      # Par défaut, accessible depuis le réseau local : http://IP-du-NAS:3088
+      # Ne JAMAIS rediriger ce port depuis la box vers Internet (passer par un VPN ou un reverse proxy HTTPS).
+      - "${BIND:-0.0.0.0}:${PORT:-3088}:3000"
+    # Les réglages se font dans .env (voir .env.example) : ce fichier n'a pas à être modifié.
+    environment:
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      TZ: ${TZ:-Europe/Paris}
+      DOMAIN: ${DOMAIN:-}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
+      SECRET_KEY: ${SECRET_KEY:-}
+      TRUST_PROXY: ${TRUST_PROXY:-}
+      CHECK_HOURS: ${CHECK_HOURS:-6}
+      AUTO_UPDATE_TIME: ${AUTO_UPDATE_TIME:-04:00}
+      AUTO_UPDATE_DELAY: ${AUTO_UPDATE_DELAY:-2}
+      DISKS_PATH: ${DISKS_PATH:-/srv}
+      DISK_ALERT: ${DISK_ALERT:-90}
+    labels:
+      dockage.self: "true"   # Dockage se reconnaît : il ne tente pas de se remplacer lui-même
+    volumes:
+      - ./data:/app/data
+      # Accès à Docker : indispensable pour voir et gérer les conteneurs.
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Disques du NAS, en LECTURE SEULE : seulement pour mesurer leur place libre (tuile Disques), aucun fichier ouvert.
+      # « rslave » : ce que le NAS démonte l'est aussi ici (sinon Docker pourrait ne plus réussir à supprimer un conteneur).
+      - ${DISKS_PATH:-/srv}:/host/srv:ro,rslave
+
+    # Durcissement : même compromis, le conteneur ne peut presque rien faire d'autre que son travail.
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777,noexec,nosuid,nodev
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID]   # au démarrage seulement : régler les droits de ./data puis lâcher root
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }

@@ -1,0 +1,10 @@
+data
+agent-data
+agent/agent-data
+node_modules
+test
+.env
+.env.*
+.git
+*.bak
+.sauvegardes
