@@ -336,7 +336,7 @@ async function paintCveSettings(st) {
       if (scanBtn) { scanBtn.disabled = false; fill(scanBtn, icon('shield'), 'Analyser toutes les images maintenant'); }
       if (cur.lastRun) {
         fill(statusBox, h('p.faint', { style: 'font-size:12.5px;margin-top:10px' },
-          `Dernière analyse ${ago(cur.lastRun)} · ${sum.scanned || 0} image(s) : ${sum.critical || 0} critique(s), ${sum.high || 0} haute(s), ${sum.medium || 0} moyenne(s), ${sum.low || 0} basse(s) (${sum.fixable || 0} corrigibles).`));
+          `Dernière analyse ${ago(cur.lastRun)} · ${sum.scanned || 0} image(s) : ${sum.critical || 0} critique(s), ${sum.high || 0} haute(s), ${sum.medium || 0} moyenne(s), ${sum.low || 0} basse(s) (${sum.fixable || 0} avec correctif amont).`));
       } else clear(statusBox);
     }
   };

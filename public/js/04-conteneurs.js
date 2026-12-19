@@ -222,7 +222,7 @@ function cveChip(c) {
   const parts = [];
   if (crit) parts.push(`${crit} crit.`);
   if (high) parts.push(`${high} haute${high > 1 ? 's' : ''}`);
-  const title = `Failles CVE : ${crit} critique(s), ${high} haute(s), ${counts.medium || 0} moyenne(s), ${counts.low || 0} basse(s) (${counts.fixable || 0} corrigibles)`;
+  const title = `Failles CVE : ${crit} critique(s), ${high} haute(s), ${counts.medium || 0} moyenne(s), ${counts.low || 0} basse(s) (${counts.fixable || 0} avec correctif amont)`;
   return h('button.chip.cve-btn' + (crit ? '.err' : '.warn'), {
     type: 'button',
     title,

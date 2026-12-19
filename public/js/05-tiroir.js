@@ -220,7 +220,7 @@ async function openDrawer(id, tab = 'apercu', nodeId = null) {
               : data.self
                 ? 'Pour mettre à jour Dockage lui-même, ouvrez Réglages › Dockage › Mettre à jour Dockage.'
                 : 'Aucune nouvelle image publiée pour cette étiquette pour le moment.'),
-            h('p.faint', { style: 'font-size:12px;margin-top:4px' }, `Analysé ${ago(scan.at)} · ${counts.fixable || 0} corrigibles`)),
+            h('p.faint', { style: 'font-size:12px;margin-top:4px' }, `Analysé ${ago(scan.at)} · ${counts.fixable || 0} avec correctif amont`)),
           h('div.row', { style: 'flex-wrap:wrap;justify-content:flex-end' }, patchBtn, checkBtn, scanBtn));
       } else {
         banner = h('div.banner.glass', h('div.glow', icon('check')),

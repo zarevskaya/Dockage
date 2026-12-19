@@ -177,7 +177,7 @@ function updateSecurity() {
     h('div.valrow', h('span.vicon' + (patchableContainers ? '.on' : ''), icon(patchableContainers ? 'up' : 'check')), h('div.val', String(patchableContainers))),
     h('div.sub', patchableContainers
       ? `${plural(patchableContainers, 'conteneur vulnérable', 'conteneurs vulnérables')} avec mise à jour prête`
-      : totalFixable ? `${totalFixable} CVE corrigibles (en attente d’image)` : 'Aucun patch urgent en attente'),
+      : totalFixable ? `${totalFixable} CVE avec correctif amont (en attente d’image)` : 'Aucun patch urgent en attente'),
     patchableContainers ? h('div.tileact', h('button.btn.sm.primary', {
       type: 'button',
       onclick: () => {
@@ -286,7 +286,7 @@ function updateSecurity() {
         h('div',
           h('div.who-top', h('b', c.name), isAll && c.nodeName ? h('span.chip.srvtag', c.nodeName) : null, c.self ? h('span.chip', 'Dockage') : null),
           h('span.img', c.image),
-          c.cve?.at ? h('span.faint', { style: 'font-size:11.5px;display:block' }, `Analysé ${ago(c.cve.at)}${cnt?.fixable ? ` · ${cnt.fixable} corrigibles` : ''}`) : null)),
+          c.cve?.at ? h('span.faint', { style: 'font-size:11.5px;display:block' }, `Analysé ${ago(c.cve.at)}${cnt?.fixable ? ` · ${cnt.fixable} avec correctif amont` : ''}`) : null)),
       h('div.sec-mid', pills),
       h('div.cactions', patchBtn, scanOneBtn));
   };
