@@ -14,6 +14,14 @@ Compatible docker compose, OpenMediaVault, Cosmos, <code>docker run</code> et mu
 
 ---
 
+## Aperçu
+
+<p align="center">
+  <img src="screenshots/overview.png" alt="Aperçu des conteneurs et mises à jour Dockage" width="100%">
+</p>
+
+---
+
 ## Installation
 
 Prérequis : **Git**, **Docker** et **Docker Compose**.
