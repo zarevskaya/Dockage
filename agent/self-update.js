@@ -32,7 +32,7 @@ async function runSelfUpdate({
   }
 
   const newImg = await docker.inspectImage(targetImageId);
-  if (newImg.Config?.Labels?.['org.opencontainers.image.title'] !== 'dockage-agent') {
+  if (String(newImg.Config?.Labels?.['org.opencontainers.image.title'] || '').toLowerCase() !== 'dockage-agent') {
     throw new Error('Image cible refusée : étiquette org.opencontainers.image.title="dockage-agent" requise');
   }
 

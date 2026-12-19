@@ -36,7 +36,7 @@ docker compose up -d
 docker logs dockage    # affiche le code d'installation
 ```
 
-> Vous préférez construire l'image localement ? `git clone https://github.com/zarevskaya/Dockage.git && cd Dockage`, décommentez `build: .` dans `docker-compose.yml`, puis `docker compose up -d --build`. (Archives aussi disponibles sur [Releases](https://github.com/zarevskaya/Dockage/releases).)
+> Vous préférez construire l'image localement ? `git clone https://github.com/zarevskaya/Dockage.git && cd Dockage`, décommentez `build: .` dans `docker-compose.yml`, puis `docker compose build --pull && docker compose up -d`. (Archives aussi disponibles sur [Releases](https://github.com/zarevskaya/Dockage/releases).)
 
 Ouvrez `http://IP-du-serveur:3088`, saisissez le code d'installation et créez votre compte.
 

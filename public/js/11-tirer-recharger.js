@@ -1,6 +1,6 @@
 /* ---------- Tirer vers le bas pour recharger (mobile / tactile / PWA) ---------- */
 (function initPullToRefresh() {
-  if (typeof window === 'undefined' || !('ontouchstart' in window || navigator.maxTouchPoints > 0)) return;
+  if (typeof window === 'undefined' || !('ontouchstart' in window || (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0))) return;
   const THRESHOLD = 74;
   const MAX_PULL = 112;
   const IGNORE = '.modal,.drawer,.scrim,dialog[open],input,textarea,select,[contenteditable]';

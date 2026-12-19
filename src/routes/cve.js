@@ -8,6 +8,39 @@ const { db, audit } = require('../store');
 const { nodeOf, fail, failNode } = require('./containers');
 
 const ID = '([a-f0-9]{12,64})';
+const VALID_SEV = new Set(['CRITICAL', 'HIGH', 'MEDIUM', 'LOW']);
+
+function sanitizeRemoteScan(s) {
+  if (!s || typeof s !== 'object') return null;
+  const cnt = s.counts && typeof s.counts === 'object' ? {
+    critical: Math.max(0, Number(s.counts.critical) || 0),
+    high: Math.max(0, Number(s.counts.high) || 0),
+    medium: Math.max(0, Number(s.counts.medium) || 0),
+    low: Math.max(0, Number(s.counts.low) || 0),
+    fixable: Math.max(0, Number(s.counts.fixable) || 0),
+  } : null;
+  const vulns = Array.isArray(s.vulns)
+    ? s.vulns.slice(0, 200)
+      .filter(v => v && typeof v === 'object' && VALID_SEV.has(String(v.severity || '').toUpperCase()))
+      .map(v => ({
+        id: String(v.id || '').slice(0, 40),
+        pkg: String(v.pkg || '').slice(0, 80),
+        installed: String(v.installed || '').slice(0, 80),
+        fixed: String(v.fixed || '').slice(0, 80),
+        severity: String(v.severity).toUpperCase(),
+        title: String(v.title || '').slice(0, 180),
+        target: String(v.target || '').slice(0, 120),
+      }))
+    : [];
+  return {
+    imageId: typeof s.imageId === 'string' ? s.imageId.slice(0, 100) : '',
+    imageRef: typeof s.imageRef === 'string' ? s.imageRef.slice(0, 200) : '',
+    at: Number.isFinite(s.at) ? s.at : 0,
+    counts: cnt,
+    vulns,
+    error: s.error ? String(s.error).slice(0, 300) : null,
+  };
+}
 
 module.exports = router => {
   router.get('/api/cve', async ({ send, q }) => {
@@ -101,18 +134,19 @@ module.exports = router => {
       try {
         const a = agents.getAgent(node);
         const r = await agents.call(node, 'cve.detail', { id });
-        if (r?.scan?.counts && r.imageId) {
-          cve.maybeAlertCve({ nodeId: node, nodeLabel: a?.name || node, imageId: r.imageId, imageRef: r.imageRef, entry: r.scan });
+        const scan = sanitizeRemoteScan(r?.scan);
+        if (scan?.counts && r.imageId) {
+          cve.maybeAlertCve({ nodeId: node, nodeLabel: a?.name || node, imageId: r.imageId, imageRef: r.imageRef, entry: scan });
         }
         return send(200, {
           enabled: cfg.enabled,
           readOnly: !!a?.readOnly,
           scanning: !!r?.scanning,
-          imageId: r?.imageId || '',
-          imageRef: r?.imageRef || '',
+          imageId: typeof r?.imageId === 'string' ? r.imageId.slice(0, 100) : '',
+          imageRef: typeof r?.imageRef === 'string' ? r.imageRef.slice(0, 200) : '',
           updateAvailable: !!r?.updateAvailable,
           self: !!r?.self,
-          scan: r?.scan || null,
+          scan,
         });
       } catch (e) { return failNode(send, e); }
     }

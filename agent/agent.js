@@ -118,6 +118,36 @@ function createAgentRuntime(opts = {}) {
     return c ? { id: c.Id, name: core.nameOf(c), image: c.Image, imageId: c.ImageID } : null;
   }
 
+  async function launchSelfUpdater(me, targetImageId, hostSock) {
+    if (typeof opts.onSelfUpdate === 'function') {
+      await opts.onSelfUpdate({ targetContainerId: me.id, targetImageId, hostSock });
+      return;
+    }
+    const helperName = `dockage-agent-updater-${crypto.randomBytes(4).toString('hex')}`;
+    const helperBody = {
+      Image: targetImageId,
+      Entrypoint: ['node', '/app/agent/self-update.js'],
+      User: `${process.getuid()}:${process.getgid()}`,
+      Env: [
+        `TARGET_CONTAINER_ID=${me.id}`,
+        `TARGET_IMAGE_ID=${targetImageId}`,
+        ...(process.env.DOCKAGE_TEST_TIMING === '1' ? ['DOCKAGE_TEST_TIMING=1'] : []),
+      ],
+      Labels: { 'dockage.agent.updater': 'true' },
+      HostConfig: {
+        AutoRemove: true,
+        ReadonlyRootfs: true,
+        CapDrop: ['ALL'],
+        SecurityOpt: ['no-new-privileges:true'],
+        Binds: [`${hostSock}:/var/run/docker.sock`],
+        Memory: 128 * 1024 * 1024,
+        PidsLimit: 64,
+      },
+    };
+    const created = await docker.create(helperName, helperBody);
+    await docker.start(created.Id);
+  }
+
   function abortTransfer(reason = 'annulé') {
     if (!activeTransfer) return;
     const t = activeTransfer;
@@ -420,34 +450,7 @@ function createAgentRuntime(opts = {}) {
         const meInfo = await docker.inspect(me.id);
         const sockMount = (meInfo.Mounts || []).find(m => m.Destination === '/var/run/docker.sock');
         const hostSock = sockMount?.Source || '/var/run/docker.sock';
-
-        if (typeof opts.onSelfUpdate === 'function') {
-          await opts.onSelfUpdate({ targetContainerId: me.id, targetImageId: loaded.Id, hostSock });
-        } else {
-          const helperName = `dockage-agent-updater-${crypto.randomBytes(4).toString('hex')}`;
-          const helperBody = {
-            Image: loaded.Id,
-            Entrypoint: ['node', '/app/agent/self-update.js'],
-            User: `${process.getuid()}:${process.getgid()}`,
-            Env: [
-              `TARGET_CONTAINER_ID=${me.id}`,
-              `TARGET_IMAGE_ID=${loaded.Id}`,
-              ...(process.env.DOCKAGE_TEST_TIMING === '1' ? ['DOCKAGE_TEST_TIMING=1'] : []),
-            ],
-            Labels: { 'dockage.agent.updater': 'true' },
-            HostConfig: {
-              AutoRemove: true,
-              ReadonlyRootfs: true,
-              CapDrop: ['ALL'],
-              SecurityOpt: ['no-new-privileges:true'],
-              Binds: [`${hostSock}:/var/run/docker.sock`],
-              Memory: 128 * 1024 * 1024,
-              PidsLimit: 64,
-            },
-          };
-          const created = await docker.create(helperName, helperBody);
-          await docker.start(created.Id);
-        }
+        await launchSelfUpdater(me, loaded.Id, hostSock);
         return { updating: true, from: me.imageId, to: loaded.Id };
       }
 
@@ -483,33 +486,7 @@ function createAgentRuntime(opts = {}) {
         }
         const sockMount = (meInfo.Mounts || []).find(m => m.Destination === '/var/run/docker.sock');
         const hostSock = sockMount?.Source || '/var/run/docker.sock';
-        if (typeof opts.onSelfUpdate === 'function') {
-          await opts.onSelfUpdate({ targetContainerId: me.id, targetImageId: pulled.Id, hostSock });
-        } else {
-          const helperName = `dockage-agent-updater-${crypto.randomBytes(4).toString('hex')}`;
-          const helperBody = {
-            Image: pulled.Id,
-            Entrypoint: ['node', '/app/agent/self-update.js'],
-            User: `${process.getuid()}:${process.getgid()}`,
-            Env: [
-              `TARGET_CONTAINER_ID=${me.id}`,
-              `TARGET_IMAGE_ID=${pulled.Id}`,
-              ...(process.env.DOCKAGE_TEST_TIMING === '1' ? ['DOCKAGE_TEST_TIMING=1'] : []),
-            ],
-            Labels: { 'dockage.agent.updater': 'true' },
-            HostConfig: {
-              AutoRemove: true,
-              ReadonlyRootfs: true,
-              CapDrop: ['ALL'],
-              SecurityOpt: ['no-new-privileges:true'],
-              Binds: [`${hostSock}:/var/run/docker.sock`],
-              Memory: 128 * 1024 * 1024,
-              PidsLimit: 64,
-            },
-          };
-          const created = await docker.create(helperName, helperBody);
-          await docker.start(created.Id);
-        }
+        await launchSelfUpdater(me, pulled.Id, hostSock);
         if (checksMap[me.name]) { checksMap[me.name].state = 'uptodate'; checksMap[me.name].at = Date.now(); saveState(); }
         return { updating: true, from: me.imageId, to: pulled.Id };
       }

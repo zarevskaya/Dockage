@@ -315,23 +315,32 @@ async function paintCveSettings(st) {
       h('p.hint', { style: 'margin:6px 0 0' }, 'Si un conteneur en mode « Auto » possède une faille au-dessus de ce seuil et qu’une nouvelle image est disponible, la mise à jour nocturne est appliquée dès cette nuit sans attendre le délai de prudence.')));
   enBox.addEventListener('change', () => { optsWrap.style.opacity = enBox.checked ? '' : '.55'; });
 
-  const sum = st.summary || {};
-  const statusLine = st.running
-    ? (() => {
-        const tot = Math.max(1, st.batchTotal || ((st.batchDone || 0) + (st.queued || 0) + 1));
-        const done = Math.min(tot, st.batchDone || 0);
-        const pctVal = Math.max(5, Math.min(99, Math.round(((done + 0.35) / tot) * 100)));
-        setTimeout(() => { if (card.isConnected && S.page === 'reglages') paintCveSettings(); }, 2500);
-        return h('div.job-prog', { style: 'margin-top:12px' },
-          h('div.upprog-head',
-            h('span.faint', `Analyse en cours (${done}/${tot}) : ${st.current?.imageRef || 'image'}…`),
-            h('span.upprog-pct', `${pctVal} %`)),
-          progressBar(pctVal));
-      })()
-    : st.lastRun
-      ? h('p.faint', { style: 'font-size:12.5px;margin-top:10px' },
-          `Dernière analyse ${ago(st.lastRun)} · ${sum.scanned || 0} image(s) : ${sum.critical || 0} critique(s), ${sum.high || 0} haute(s), ${sum.medium || 0} moyenne(s), ${sum.low || 0} basse(s) (${sum.fixable || 0} corrigibles).`)
-      : null;
+  const statusBox = h('div#cvestatus');
+  const paintStatus = cur => {
+    const sum = cur.summary || {};
+    if (cur.running) {
+      const tot = Math.max(1, cur.batchTotal || ((cur.batchDone || 0) + (cur.queued || 0) + 1));
+      const done = Math.min(tot, cur.batchDone || 0);
+      const pctVal = Math.max(5, Math.min(99, Math.round(((done + 0.35) / tot) * 100)));
+      fill(statusBox, h('div.job-prog', { style: 'margin-top:12px' },
+        h('div.upprog-head',
+          h('span.faint', `Analyse en cours (${done}/${tot}) : ${cur.current?.imageRef || 'image'}…`),
+          h('span.upprog-pct', `${pctVal} %`)),
+        progressBar(pctVal)));
+      if (scanBtn) { scanBtn.disabled = true; fill(scanBtn, icon('shield'), 'Analyse en cours…'); }
+      setTimeout(async () => {
+        if (!statusBox.isConnected || S.page !== 'reglages') return;
+        try { paintStatus(await api('GET', '/api/cve')); } catch {}
+      }, 2500);
+    } else {
+      if (scanBtn) { scanBtn.disabled = false; fill(scanBtn, icon('shield'), 'Analyser toutes les images maintenant'); }
+      if (cur.lastRun) {
+        fill(statusBox, h('p.faint', { style: 'font-size:12.5px;margin-top:10px' },
+          `Dernière analyse ${ago(cur.lastRun)} · ${sum.scanned || 0} image(s) : ${sum.critical || 0} critique(s), ${sum.high || 0} haute(s), ${sum.medium || 0} moyenne(s), ${sum.low || 0} basse(s) (${sum.fixable || 0} corrigibles).`));
+      } else clear(statusBox);
+    }
+  };
+  paintStatus(st);
 
   fill(card,
     h('h3', icon('shield'), 'Failles de sécurité (CVE · Trivy)'),
@@ -357,7 +366,7 @@ async function paintCveSettings(st) {
       optsWrap,
       err,
       h('div.row', { style: 'flex-wrap:wrap' }, saveBtn, scanBtn)),
-    statusLine);
+    statusBox);
 }
 
 /* Âge de l'image de Dockage et auto-mise à jour en 1 clic via un conteneur helper éphémère. */
