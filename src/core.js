@@ -412,12 +412,15 @@ function createInterrupted({ isBusy, getPending, clearPending }) {
 
   function list(containers) {
     const out = [];
+    const selfUpdating = containers.some(x => x.State === 'running'
+      && (x.Labels?.['dockage.self.updater'] || x.Labels?.['dockage.agent.updater']));
     for (const c of containers) {
       const full = nameOf(c);
       if (!full.endsWith(BACKUP_SUFFIX)) continue;
       const name = full.slice(0, -BACKUP_SUFFIX.length);
       if (!name || isBusy(name)) continue;
       const cur = containers.find(x => nameOf(x) === name);
+      if (selfUpdating && isSelfLabels(cur?.Labels || c.Labels, SELF_LABELS)) continue;
       out.push({ name, backupId: c.Id, image: c.Image, current: cur ? { id: cur.Id, state: cur.State, image: cur.Image } : null });
     }
     return out.sort((a, b) => a.name.localeCompare(b.name));
