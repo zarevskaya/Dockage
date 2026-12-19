@@ -92,6 +92,14 @@ function planCve() {
   cveTimer = setTimeout(() => {
     if (!started) return;
     cve.scanAll().catch(e => console.error('Analyse CVE :', e.message)).finally(() => { if (started) planCve(); });
+    const online = agents.listAgents().filter(a => a.online && !a.readOnly);
+    online.forEach((a, i) => {
+      const t = setTimeout(() => {
+        if (!started) return;
+        agents.call(a.id, 'cve.scanAll', { force: false, intervalHours: cfg.intervalHours }).catch(() => {});
+      }, (i + 1) * 2000);
+      t.unref?.();
+    });
   }, every);
   cveTimer.unref?.();
 }

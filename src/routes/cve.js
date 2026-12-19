@@ -1,15 +1,23 @@
 'use strict';
-// Analyse de vulnérabilités CVE (Trivy) : configuration, lancement global ou unitaire et rapport détaillé.
+// Analyse de vulnérabilités CVE (Trivy) : configuration, lancement global ou unitaire (local et agents distants) et rapport détaillé.
 const docker = require('../docker');
 const cve = require('../cve');
 const core = require('../core');
+const agents = require('../agents');
 const { db, audit } = require('../store');
-const { nodeOf, fail } = require('./containers');
+const { nodeOf, fail, failNode } = require('./containers');
 
 const ID = '([a-f0-9]{12,64})';
 
 module.exports = router => {
-  router.get('/api/cve', ({ send }) => {
+  router.get('/api/cve', async ({ send, q }) => {
+    const node = nodeOf(q);
+    if (node && node !== 'all') {
+      try {
+        const remote = await agents.call(node, 'cve.status');
+        return send(200, { ...cve.getConfig(), ...remote });
+      } catch (e) { return failNode(send, e); }
+    }
     send(200, cve.status());
   });
 
@@ -30,8 +38,33 @@ module.exports = router => {
   });
 
   router.post('/api/cve/scan', async ({ req, send, q }) => {
-    if (nodeOf(q)) return send(400, { error: 'L’analyse CVE est disponible uniquement sur le serveur local.' });
-    if (!cve.getConfig().enabled) return send(400, { error: 'Activez d’abord l’analyse CVE dans Réglages › Mises à jour.' });
+    const cfg = cve.getConfig();
+    if (!cfg.enabled) return send(400, { error: 'Activez d’abord l’analyse CVE dans Réglages › Mises à jour.' });
+    const node = nodeOf(q);
+    if (node === 'all') {
+      const online = agents.listAgents().filter(a => a.online && !a.readOnly);
+      const tasks = [
+        cve.scanAll({ force: true }).then(
+          () => ({ id: 'local', name: 'Local', ok: true }),
+          e => ({ id: 'local', name: 'Local', ok: false, error: e.message }),
+        ),
+        ...online.map(a => agents.call(a.id, 'cve.scanAll', { force: true, intervalHours: cfg.intervalHours }).then(
+          () => ({ id: a.id, name: a.name, ok: true }),
+          e => ({ id: a.id, name: a.name, ok: false, error: e.message }),
+        )),
+      ];
+      const results = await Promise.all(tasks);
+      audit(req, 'analyse CVE globale demandée (multi-serveurs)', results.filter(r => r.ok).map(r => r.name).join(', '));
+      return send(200, { ...cve.status(), results });
+    }
+    if (node) {
+      try {
+        const a = agents.getAgent(node);
+        const r = await agents.call(node, 'cve.scanAll', { force: true, intervalHours: cfg.intervalHours });
+        audit(req, 'analyse CVE globale demandée', `[${a?.name || node}]`);
+        return send(200, { ...cfg, ...r });
+      } catch (e) { return failNode(send, e); }
+    }
     try {
       const st = await cve.scanAll({ force: true });
       audit(req, 'analyse CVE globale demandée', '');
@@ -40,8 +73,16 @@ module.exports = router => {
   });
 
   router.post(new RegExp(`^/api/containers/${ID}/cve/scan$`), async ({ req, send, params: [id], q }) => {
-    if (nodeOf(q)) return send(400, { error: 'L’analyse CVE est disponible uniquement sur le serveur local.' });
     if (!cve.getConfig().enabled) return send(400, { error: 'Activez d’abord l’analyse CVE dans Réglages › Mises à jour.' });
+    const node = nodeOf(q);
+    if (node && node !== 'all') {
+      try {
+        const a = agents.getAgent(node);
+        const r = await agents.call(node, 'cve.scanImage', { id });
+        audit(req, 'analyse CVE demandée', `[${a?.name || node}] ${id.slice(0, 12)}`);
+        return send(200, r);
+      } catch (e) { return failNode(send, e); }
+    }
     try {
       const info = await docker.inspect(id);
       const imageId = info.Image;
@@ -54,7 +95,27 @@ module.exports = router => {
   });
 
   router.get(new RegExp(`^/api/containers/${ID}/cve$`), async ({ send, params: [id], q }) => {
-    if (nodeOf(q)) return send(400, { error: 'L’analyse CVE est disponible uniquement sur le serveur local.' });
+    const node = nodeOf(q);
+    const cfg = cve.getConfig();
+    if (node && node !== 'all') {
+      try {
+        const a = agents.getAgent(node);
+        const r = await agents.call(node, 'cve.detail', { id });
+        if (r?.scan?.counts && r.imageId) {
+          cve.maybeAlertCve({ nodeId: node, nodeLabel: a?.name || node, imageId: r.imageId, imageRef: r.imageRef, entry: r.scan });
+        }
+        return send(200, {
+          enabled: cfg.enabled,
+          readOnly: !!a?.readOnly,
+          scanning: !!r?.scanning,
+          imageId: r?.imageId || '',
+          imageRef: r?.imageRef || '',
+          updateAvailable: !!r?.updateAvailable,
+          self: !!r?.self,
+          scan: r?.scan || null,
+        });
+      } catch (e) { return failNode(send, e); }
+    }
     try {
       const info = await docker.inspect(id);
       const imageId = info.Image;
@@ -63,6 +124,7 @@ module.exports = router => {
       const st = cve.status();
       send(200, {
         enabled: st.enabled,
+        readOnly: false,
         scanning: st.running && st.current?.imageId === imageId,
         imageId,
         imageRef: info.Config?.Image || '',

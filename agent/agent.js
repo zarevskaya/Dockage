@@ -19,6 +19,7 @@ const stats = require('../src/stats');
 const hostcpu = require('../src/hostcpu');
 const disks = require('../src/disks');
 const core = require('../src/core');
+const { createCveScanner } = require('../src/cve-scanner');
 
 const AGENT_VERSION = (() => {
   try { return JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).version || '0.1.0'; }
@@ -185,18 +186,27 @@ function createAgentRuntime(opts = {}) {
     clearPending: name => { if (pendingMap[name]) { delete pendingMap[name]; saveState(); } },
   });
 
+  const cveScanner = createCveScanner({ file: path.join(dataDir, 'cve.json') });
+  if (typeof opts.cveRunner === 'function') cveScanner._setRunner(opts.cveRunner);
+
   async function buildOverview() {
     const [list, info] = await Promise.all([docker.containers(), docker.info()]);
     return {
       host: { name: info.Name, version: info.ServerVersion, os: info.OperatingSystem, cpus: info.NCPU, mem: info.MemTotal, images: info.Images },
-      containers: list.map(c => core.formatSummary(c, {
-        check: checksMap[core.nameOf(c)] || null,
-        auto: false,
-        selfLabels: core.SELF_LABELS,
-      })).sort((a, b) => a.name.localeCompare(b.name)),
+      containers: list.map(c => {
+        const out = core.formatSummary(c, {
+          check: checksMap[core.nameOf(c)] || null,
+          auto: false,
+          selfLabels: core.SELF_LABELS,
+        });
+        const cveSum = cveScanner.summaryFor(c.ImageID);
+        if (cveSum) out.cve = cveSum;
+        return out;
+      }).sort((a, b) => a.name.localeCompare(b.name)),
       lastCheck,
       checking: checkRunner.isRunning(),
       interrupted: interrupted.list(list),
+      cve: cveScanner.status(),
       proxy: null,
       readOnly,
     };
@@ -447,6 +457,39 @@ function createAgentRuntime(opts = {}) {
           abortTransfer('annulé par le central');
         }
         return { aborted: true };
+      }
+
+      case 'cve.status':
+        return cveScanner.status();
+
+      case 'cve.scanAll':
+        return cveScanner.scanAll({ force: !!params.force, intervalHours: params.intervalHours });
+
+      case 'cve.scanImage': {
+        const id = String(params.id || '');
+        if (!core.ID_RE.test(id)) throw Object.assign(new Error('Identifiant de conteneur invalide'), { status: 400 });
+        const info = await docker.inspect(id);
+        const imageId = info.Image;
+        const imageRef = info.Config?.Image || '';
+        cveScanner.scanImage(imageId, imageRef).catch(() => {});
+        return { started: true, imageId, status: cveScanner.status() };
+      }
+
+      case 'cve.detail': {
+        const id = String(params.id || '');
+        if (!core.ID_RE.test(id)) throw Object.assign(new Error('Identifiant de conteneur invalide'), { status: 400 });
+        const info = await docker.inspect(id);
+        const imageId = info.Image;
+        const name = (info.Name || '').replace(/^\//, '');
+        const st = cveScanner.status();
+        return {
+          imageId,
+          imageRef: info.Config?.Image || '',
+          scanning: st.running && st.current?.imageId === imageId,
+          updateAvailable: checksMap[name]?.state === 'update',
+          self: core.isSelfLabels(info.Config?.Labels, core.SELF_LABELS),
+          scan: cveScanner.detailFor(imageId),
+        };
       }
 
       default:

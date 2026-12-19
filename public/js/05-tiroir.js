@@ -140,27 +140,27 @@ async function openDrawer(id, tab = 'apercu', nodeId = null) {
   function cveTab() {
     const box = h('div', h('div.skel', { style: 'height:120px' }));
     body.append(box);
-    if (!isLocalNode) {
-      fill(box, h('div.card.glass', h('h3', icon('shield'), 'Analyse CVE (serveur local)'),
-        h('p', 'L’analyse des vulnérabilités CVE via Trivy est disponible uniquement sur le serveur local dans cette version.')));
-      return null;
-    }
     let poll = null, stopped = false;
     const load = async () => {
       try {
-        const data = await api('GET', `/api/containers/${encodeURIComponent(id)}/cve`);
+        const data = await api('GET', `/api/containers/${encodeURIComponent(id)}/cve`, undefined, { node: targetNode });
         if (stopped || !box.isConnected) return;
         paint(data);
         clearTimeout(poll);
         if (data.scanning) poll = setTimeout(load, 2500);
       } catch (e) {
-        if (!stopped && box.isConnected) fill(box, h('p.error', e.message));
+        if (!stopped && box.isConnected) {
+          const msg = !isLocalNode && /non autorisée|cve\.detail/i.test(e.message || '')
+            ? 'Cet agent distant utilise une ancienne version : mettez à jour dockage-agent pour activer l’analyse CVE sur ce serveur.'
+            : e.message;
+          fill(box, h('div.card.glass', h('h3', icon('shield'), 'Analyse CVE indisponible'), h('p', msg)));
+        }
       }
     };
     const triggerScan = async btn => {
       await busy(btn, async () => {
         try {
-          await api('POST', `/api/containers/${encodeURIComponent(id)}/cve/scan`, {});
+          await api('POST', `/api/containers/${encodeURIComponent(id)}/cve/scan`, {}, { node: targetNode });
           toast('Analyse CVE lancée…', 'info');
           await load();
         } catch (e) { toast(e.message, 'err'); }
@@ -168,6 +168,7 @@ async function openDrawer(id, tab = 'apercu', nodeId = null) {
     };
     const paint = data => {
       const x = c();
+      const isRo = !!(data.readOnly || x?.readOnly || (S.node !== 'all' && S.overview?.node?.readOnly));
       if (!data.enabled) {
         fill(box, h('div.card.glass', h('h3', icon('shield'), 'Analyse des failles CVE désactivée'),
           h('p', 'Activez l’analyse CVE (Trivy) dans Réglages › Mises à jour pour détecter les vulnérabilités de vos images et accélérer les correctifs.'),
@@ -177,15 +178,15 @@ async function openDrawer(id, tab = 'apercu', nodeId = null) {
       const scan = data.scan;
       const counts = scan?.counts;
       const urgent = counts && ((counts.critical || 0) > 0 || (counts.high || 0) > 0);
-      const scanBtn = h('button.btn.sm', { type: 'button', disabled: !!data.scanning, onclick: e => triggerScan(e.currentTarget) },
-        icon('shield'), data.scanning ? 'Analyse en cours…' : 'Analyser cette image');
-      const patchBtn = urgent && data.updateAvailable && !data.self && x
+      const scanBtn = !isRo ? h('button.btn.sm', { type: 'button', disabled: !!data.scanning, onclick: e => triggerScan(e.currentTarget) },
+        icon('shield'), data.scanning ? 'Analyse en cours…' : 'Analyser cette image') : null;
+      const patchBtn = !isRo && urgent && data.updateAvailable && !data.self && x
         ? h('button.btn.sm.primary', { type: 'button', onclick: e => askUpdate(x.name, e.currentTarget, targetNode) }, icon('up'), 'Patcher maintenant')
         : null;
       const checkBtn = urgent && !data.updateAvailable && !data.self
         ? h('button.btn.sm.ghost', { type: 'button', onclick: async e => {
             await busy(e.currentTarget, async () => {
-              try { await api('POST', '/api/updates/check', {}); await refreshOverview(); await load(); }
+              try { await api('POST', '/api/updates/check', {}, { node: targetNode }); await refreshOverview(); await load(); }
               catch (er) { toast(er.message, 'err'); }
             });
           } }, icon('update'), 'Vérifier les mises à jour')

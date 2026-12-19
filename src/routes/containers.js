@@ -67,6 +67,21 @@ function sanitizeRemoteContainer(c, { nodeId, nodeName, readOnly, nodeCpus, node
       ...(Number.isFinite(c.check.seenAt) ? { seenAt: c.check.seenAt } : {}),
     };
   }
+  let cveSum = null;
+  if (c.cve && typeof c.cve === 'object') {
+    const cnt = c.cve.counts && typeof c.cve.counts === 'object' ? {
+      critical: Math.max(0, Number(c.cve.counts.critical) || 0),
+      high: Math.max(0, Number(c.cve.counts.high) || 0),
+      medium: Math.max(0, Number(c.cve.counts.medium) || 0),
+      low: Math.max(0, Number(c.cve.counts.low) || 0),
+      fixable: Math.max(0, Number(c.cve.counts.fixable) || 0),
+    } : null;
+    cveSum = {
+      at: Number.isFinite(c.cve.at) ? c.cve.at : 0,
+      counts: cnt,
+      error: c.cve.error ? String(c.cve.error).slice(0, 300) : null,
+    };
+  }
   return {
     id: c.id,
     name,
@@ -81,6 +96,7 @@ function sanitizeRemoteContainer(c, { nodeId, nodeName, readOnly, nodeCpus, node
     self: !!c.self,
     auto: false,
     check,
+    ...(cveSum ? { cve: cveSum } : {}),
     nodeId,
     nodeName,
     readOnly: !!readOnly,

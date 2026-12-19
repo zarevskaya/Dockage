@@ -7,7 +7,7 @@ RUN apk upgrade --no-cache && apk add --no-cache su-exec tzdata
 WORKDIR /app
 
 COPY package.json ./
-COPY src/config.js src/core.js src/disks.js src/docker.js src/envcheck.js src/hostcpu.js src/images.js src/net.js src/pick.js src/recreate.js src/registry.js src/stats.js src/util.js src/ws.js ./src/
+COPY src/config.js src/core.js src/cve-scanner.js src/disks.js src/docker.js src/envcheck.js src/hostcpu.js src/images.js src/net.js src/pick.js src/recreate.js src/registry.js src/stats.js src/util.js src/ws.js ./src/
 COPY agent/agent.js agent/self-update.js agent/entrypoint-agent.sh ./agent/
 
 RUN chmod +x /app/agent/entrypoint-agent.sh && mkdir -p /app/data

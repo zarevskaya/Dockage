@@ -25,6 +25,8 @@ const MUTATING_OPS = new Set([
   'agent.update.chunk',
   'agent.update.finish',
   'agent.update.abort',
+  'cve.scanAll',
+  'cve.scanImage',
 ]);
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));

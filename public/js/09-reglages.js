@@ -174,7 +174,7 @@ async function settingsAlerts(body) {
     from: inp('email.from', v.email.from, { placeholder: 'dockage@mondomaine.fr' }), to: inp('email.to', (v.email.to || []).join(', '), { placeholder: 'moi@mondomaine.fr' }) };
   m.security.value = v.email.security || 'auto';
   const EV = [['login', 'Nouvelle connexion', 'depuis un appareil inconnu'], ['blocked', 'Essais de connexion refusés', 'adresse bloquée, appareil oublié'],
-    ['updates', 'Mises à jour automatiques', 'résumé de la nuit : réussies et ratées'], ['interrupted', 'Mise à jour interrompue', 'trouvée au démarrage de Dockage'], ['disks', 'Disque presque plein', 'au-delà du seuil DISK_ALERT (90 % par défaut)']];
+    ['updates', 'Mises à jour automatiques', 'résumé de la nuit : réussies et ratées'], ['interrupted', 'Mise à jour interrompue', 'trouvée au démarrage de Dockage'], ['disks', 'Disque presque plein', 'au-delà du seuil DISK_ALERT (90 % par défaut)'], ['cve', 'Failles de sécurité (CVE)', 'nouvelle CVE critique ou haute détectée (Trivy)']];
   const ev = Object.fromEntries(EV.map(([k]) => [k, chk('events.' + k, v.events[k])]));
   const current = inp('current', '', { type: 'password', autocomplete: 'current-password' });
   const go = h('button.btn.primary', { type: 'submit' }, 'Enregistrer');
@@ -298,8 +298,9 @@ async function paintCveSettings(st) {
   const scanBtn = st.enabled ? h('button.btn', { type: 'button', disabled: !!st.running, onclick: async e => {
     await busy(e.currentTarget, async () => {
       try {
-        const next = await api('POST', '/api/cve/scan', {});
-        toast('Analyse CVE lancée en arrière-plan…', 'info');
+        const target = S.agents?.length ? 'all' : 'local';
+        const next = await api('POST', '/api/cve/scan', {}, { node: target });
+        toast(target === 'all' ? 'Analyse CVE lancée sur tous les serveurs en ligne…' : 'Analyse CVE lancée en arrière-plan…', 'info');
         paintCveSettings(next);
       } catch (x) { toast(x.message, 'err'); }
     });
@@ -323,7 +324,7 @@ async function paintCveSettings(st) {
 
   fill(card,
     h('h3', icon('shield'), 'Failles de sécurité (CVE · Trivy)'),
-    h('p.muted', { style: 'font-size:13px;margin-bottom:14px' }, 'Analyse vos images Docker locales une par une via un conteneur éphémère Trivy durci (socket en lecture seule, cache dans le volume dockage-trivy-cache).'),
+    h('p.muted', { style: 'font-size:13px;margin-bottom:14px' }, 'Analyse vos images Docker une par une (serveur local et agents distants en ligne) via un conteneur éphémère Trivy durci (socket en lecture seule, cache dans le volume dockage-trivy-cache). Les nouvelles CVE critiques ou hautes peuvent aussi déclencher une alerte dans Réglages › Alertes.'),
     h('form', { onsubmit: async e => {
       e.preventDefault(); err.textContent = '';
       await busy(saveBtn, async () => {

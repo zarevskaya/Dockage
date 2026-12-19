@@ -6,7 +6,7 @@
 Compatible docker compose, OpenMediaVault, Cosmos, <code>docker run</code> et multi-serveurs.</p>
 
 <p align="center">
-  <a href="https://github.com/zarevskaya/Dockage/releases"><img src="https://img.shields.io/badge/version-0.2.0-blue" alt="Version 0.2.0"></a>
+  <a href="https://github.com/zarevskaya/Dockage/releases"><img src="https://img.shields.io/badge/version-0.3.0-blue" alt="Version 0.3.0"></a>
   <img src="https://img.shields.io/badge/Docker-Compose-2496ED" alt="Docker Compose">
   <img src="https://img.shields.io/badge/Node.js-%E2%89%A522-339933" alt="Node.js >= 22">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-lightgrey" alt="Licence MIT"></a>
@@ -49,7 +49,7 @@ Ouvrez `http://IP-du-serveur:3088`, saisissez le code d'installation et créez v
 - **Vue globale** — Tous vos conteneurs regroupés par projet compose : état, ports, CPU et mémoire en direct.
 - **Actions & journaux** — Démarrer, arrêter, redémarrer en un clic et suivre les logs en direct avec filtre.
 - **Mises à jour & rollback** — Détection régulière (Docker Hub, `ghcr.io`, `lscr.io`…), mise à jour manuelle ou automatique la nuit, **auto-mise à jour de Dockage en 1 clic** (Réglages › Dockage) et **retour en arrière automatique** si le nouveau conteneur ne démarre pas ou échoue au healthcheck.
-- **Failles de sécurité (CVE · Trivy)** — Option activable dans **Réglages › Mises à jour** : analyse séquentielle des images locales via un conteneur éphémère Trivy durci (socket en lecture seule), badges Critique/Haute, détail des CVE dans le tiroir avec bouton **Patcher maintenant** et possibilité d'ignorer le délai de prudence en cas de CVE critique/haute.
+- **Failles de sécurité (CVE · Trivy)** — Option activable dans **Réglages › Mises à jour** : analyse séquentielle des images (**serveur local et agents distants**) via un conteneur éphémère Trivy durci (socket en lecture seule), badges Critique/Haute, onglet **Sécurité** avec bouton **Patcher maintenant**, contournement du délai de prudence la nuit et **alertes Gotify / e-mail dédiées** sans inondation.
 - **Nettoyage & disques** — Suppression des anciennes images inutilisées et surveillance de l'espace disque (`DISKS_PATH`).
 - **Alertes** — Notifications **Gotify (HTTPS)** et **e-mail (SMTP)** : nouvel appareil, échecs de connexion, résumé des mises à jour nocturnes, mise à jour interrompue.
 - **Multi-serveurs (Agents)** — Pilotage de plusieurs serveurs via connexion sortante `wss://` (zéro port ouvert côté distant), enrôlement unique et authentification Ed25519.
