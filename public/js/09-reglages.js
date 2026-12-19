@@ -352,68 +352,102 @@ async function paintCveSettings(st) {
 
 /* Âge de l'image de Dockage et auto-mise à jour en 1 clic via un conteneur helper éphémère. */
 function openSelfUpdateModal() {
+  let updating = false;
+  const close = () => { if (updating) return; box.remove(); document.removeEventListener('keydown', key); };
+  const key = e => { if (e.key === 'Escape') close(); };
   const errEl = h('p.error', { hidden: true });
-  const pwIn = h('input', { type: 'password', autocomplete: 'current-password', required: true, placeholder: 'Mot de passe de Dockage' });
-  const codeIn = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', placeholder: 'Code 2FA (ou code de secours)', required: true });
-  const codeField = state.me?.totp ? h('div.srvfield', h('label', 'Code de double authentification'), codeIn) : null;
-  const statusEl = h('p.muted', { hidden: true, style: 'font-size:13px' });
+  const pwIn = h('input.input', { type: 'password', autocomplete: 'current-password', required: true, placeholder: 'Mot de passe de Dockage' });
+  const codeIn = h('input.input', { type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', placeholder: 'Code 2FA (ou code de secours)' });
+  const codeField = h('div.srvfield', h('label', 'Code de double authentification'), codeIn);
+  codeField.hidden = true;
+  const progWrap = h('div.job-prog', { hidden: true });
+  const statusEl = h('p.muted', { hidden: true, style: 'font-size:13px;margin:0' });
+  const cancelBtn = h('button.btn.ghost', { type: 'button', onclick: close }, 'Annuler');
+  const submitBtn = h('button.btn.primary', { type: 'submit' }, icon('update'), 'Télécharger et mettre à jour');
+
+  const setStep = (pctVal, msg) => {
+    statusEl.textContent = msg;
+    statusEl.hidden = false;
+    progWrap.hidden = false;
+    fill(progWrap, h('div.upprog-head', h('span.faint', msg), h('span.upprog-pct', `${pctVal} %`)), progressBar(pctVal));
+  };
+
   const waitReload = () => {
     let tries = 0;
     const tick = async () => {
       tries++;
+      const pctVal = Math.min(95, 60 + tries * 3);
+      setStep(pctVal, 'Redémarrage de Dockage… attente du contrôle de santé (/healthz)');
       try {
         const r = await fetch('/healthz', { cache: 'no-store' });
-        if (r.ok && tries >= 2) { location.reload(); return; }
+        if (r.ok && tries >= 2) {
+          setStep(100, 'Dockage est à jour ! Rechargement…');
+          setTimeout(() => location.reload(), 400);
+          return;
+        }
       } catch {}
       if (tries < 60) setTimeout(tick, 2000);
       else {
+        updating = false;
+        cancelBtn.disabled = false;
         statusEl.textContent = 'Dockage met plus de temps que prévu à redémarrer. Rechargez la page manuellement dans un instant.';
       }
     };
     setTimeout(tick, 3000);
   };
+
   const submit = async ev => {
     ev.preventDefault();
     errEl.hidden = true;
-    const btn = form.querySelector('button[type="submit"]');
-    await busy(btn, async () => {
+    updating = true;
+    cancelBtn.disabled = true;
+    setStep(20, 'Téléchargement de la nouvelle image depuis le registre…');
+    await busy(submitBtn, async () => {
       try {
-        const body = { password: pwIn.value };
-        if (state.me?.totp) body.code = codeIn.value.trim();
+        const body = {
+          password: pwIn.value,
+          ...(codeField.hidden ? {} : { code: String(codeIn.value || '').trim() }),
+        };
         const r = await api('POST', '/api/self-update', body);
         if (r.upToDate) {
+          updating = false;
+          cancelBtn.disabled = false;
           close();
           toast('Dockage est déjà sur la dernière version disponible.', 'ok');
           paintSelf();
           return;
         }
         pwIn.disabled = true;
-        if (codeIn) codeIn.disabled = true;
-        btn.disabled = true;
-        statusEl.textContent = 'Mise à jour lancée : Dockage redémarre (retour en arrière automatique en cas d’échec)… Rechargement automatique dès qu’il répond.';
-        statusEl.hidden = false;
+        codeIn.disabled = true;
+        submitBtn.disabled = true;
+        setStep(55, 'Image prête : remplacement du conteneur par le helper éphémère…');
         waitReload();
       } catch (er) {
+        updating = false;
+        cancelBtn.disabled = false;
+        progWrap.hidden = true;
+        statusEl.hidden = true;
         errEl.textContent = er.message;
         errEl.hidden = false;
       }
     });
   };
+
   const form = h('form', { onsubmit: submit },
-    h('h3', 'Mettre à jour Dockage maintenant ?'),
-    h('p', 'Dockage télécharge la dernière image depuis le registre, puis lance un conteneur éphémère qui le remplace en toute sécurité (retour en arrière automatique en cas d’échec).'),
+    h('h3', icon('sparkles'), 'Mettre à jour Dockage maintenant ?'),
+    h('p.muted', { style: 'font-size:13px;margin:6px 0 14px' }, 'Dockage télécharge la dernière image depuis le registre, puis lance un conteneur éphémère qui le remplace en toute sécurité (retour en arrière automatique en cas d’échec).'),
     h('div.srvfield', h('label', 'Mot de passe de Dockage'), pwIn),
     codeField,
-    statusEl,
+    progWrap,
     errEl,
-    h('div.acts',
-      h('button.btn.ghost', { type: 'button', onclick: close }, 'Annuler'),
-      h('button.btn.primary', { type: 'submit' }, icon('update'), 'Télécharger et mettre à jour')));
-  const box = h('div.modal', form);
-  const close = () => box.remove();
-  box.addEventListener('click', e => { if (e.target === box && statusEl.hidden) close(); });
+    h('div.acts', cancelBtn, submitBtn));
+
+  const box = h('div.modal', { role: 'dialog', 'aria-modal': 'true' }, h('div.box.glass', form));
+  box.addEventListener('click', e => { if (e.target === box) close(); });
+  document.addEventListener('keydown', key);
   document.body.append(box);
   pwIn.focus();
+  api('GET', '/api/2fa').then(st => { if (st?.enabled && codeField.isConnected) codeField.hidden = false; }).catch(() => {});
 }
 
 async function paintSelf() {
