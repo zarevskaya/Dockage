@@ -202,7 +202,20 @@ function updateSecurity() {
         h('p.faint', { style: 'font-size:12.5px' }, `Image en cours : ${cveSt.current?.imageRef || 'préparation…'}${cveSt.queued ? ` · ${cveSt.queued} en file d’attente` : ''}`)));
   })() : null;
 
-  fill(body, progressBanner, h('div.tiles.sec-tiles', t1, t2, t3, t4));
+  const helpBox = h('details.sec-help.glass',
+    h('summary', icon('shield'), h('span', 'Comprendre : « Patch dispo » vs « correctif amont »'), icon('chevron', 'chev')),
+    h('div.sec-help-grid',
+      h('div.sec-help-it',
+        h('div.sec-help-h', h('span.chip.update', icon('up'), 'Patch dispo')),
+        h('p', 'L’auteur a déjà publié une nouvelle image Docker sur le registre : vous pouvez cliquer sur ', h('b', 'Patcher'), ' immédiatement (avec retour en arrière automatique en cas d’échec).')),
+      h('div.sec-help-it',
+        h('div.sec-help-h', h('span.chip.ok', 'Correctif amont')),
+        h('p', 'Un correctif existe déjà dans les composants de base (Linux, Go, OpenSSL…), mais l’auteur de l’image Docker n’a pas encore republié son image. Dès qu’il la publie, elle passe dans ', h('b', 'Patch dispo'), '.')),
+      h('div.sec-help-it',
+        h('div.sec-help-h', h('span.chip', 'Sans correctif')),
+        h('p', 'Aucune version corrigée n’existe encore en amont (souvent des failles mineures ou en cours de traitement par les mainteneurs).'))));
+
+  fill(body, progressBanner, h('div.tiles.sec-tiles', t1, t2, t3, t4), helpBox);
 
   // Filtrage et tri par gravité décroissante
   const q = SEC.query.trim().toLowerCase();
