@@ -317,7 +317,17 @@ async function paintCveSettings(st) {
 
   const sum = st.summary || {};
   const statusLine = st.running
-    ? h('p.muted', { style: 'font-size:13px;margin-top:10px' }, `Analyse en cours : ${st.current?.imageRef || 'image'}${st.queued ? ` (${st.queued} en attente)` : ''}…`)
+    ? (() => {
+        const tot = Math.max(1, st.batchTotal || ((st.batchDone || 0) + (st.queued || 0) + 1));
+        const done = Math.min(tot, st.batchDone || 0);
+        const pctVal = Math.max(5, Math.min(99, Math.round(((done + 0.35) / tot) * 100)));
+        setTimeout(() => { if (card.isConnected && S.page === 'reglages') paintCveSettings(); }, 2500);
+        return h('div.job-prog', { style: 'margin-top:12px' },
+          h('div.upprog-head',
+            h('span.faint', `Analyse en cours (${done}/${tot}) : ${st.current?.imageRef || 'image'}…`),
+            h('span.upprog-pct', `${pctVal} %`)),
+          progressBar(pctVal));
+      })()
     : st.lastRun
       ? h('p.faint', { style: 'font-size:12.5px;margin-top:10px' },
           `Dernière analyse ${ago(st.lastRun)} · ${sum.scanned || 0} image(s) : ${sum.critical || 0} critique(s), ${sum.high || 0} haute(s), ${sum.medium || 0} moyenne(s), ${sum.low || 0} basse(s) (${sum.fixable || 0} corrigibles).`)

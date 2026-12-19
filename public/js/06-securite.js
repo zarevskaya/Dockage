@@ -1,6 +1,6 @@
 /* Page « Sécurité » : vue d'ensemble des failles CVE (Trivy), jauge de gravité globale, tuiles et liste consolidée multi-serveurs. */
 
-const SEC = { query: '', filter: 'all' };
+const SEC = { query: '', filter: 'all', poll: null };
 
 function renderSecurity() {
   const page = $('#page');
@@ -95,8 +95,15 @@ function updateSecurity() {
 
   if (sub) {
     if (!enabled) sub.textContent = 'Analyse CVE désactivée (activable dans Réglages › Mises à jour)';
-    else if (cveSt.running) sub.textContent = `Analyse Trivy en cours : ${cveSt.current?.imageRef || 'image'}${cveSt.queued ? ` (+${cveSt.queued} en attente)` : ''}…`;
-    else sub.textContent = cveSt.lastRun ? `Dernière analyse Trivy : ${ago(cveSt.lastRun)}` : 'Aucune analyse effectuée pour le moment';
+    else if (cveSt.running) {
+      const tot = cveSt.batchTotal || ((cveSt.batchDone || 0) + (cveSt.queued || 0) + 1);
+      const done = Math.min(tot, cveSt.batchDone || 0);
+      sub.textContent = `Analyse Trivy en cours (${done}/${tot}) : ${cveSt.current?.imageRef || 'image'}…`;
+    } else sub.textContent = cveSt.lastRun ? `Dernière analyse Trivy : ${ago(cveSt.lastRun)}` : 'Aucune analyse effectuée pour le moment';
+  }
+  clearTimeout(SEC.poll);
+  if (cveSt.running && S.page === 'securite') {
+    SEC.poll = setTimeout(() => { if (S.page === 'securite') refreshOverview(true); }, 2500);
   }
   if (scanBtn) {
     const roNode = S.node !== 'all' && S.node !== 'local' && o.node?.readOnly;
@@ -181,7 +188,21 @@ function updateSecurity() {
       },
     }, 'Voir les patchs', icon('chevron'))) : null);
 
-  fill(body, h('div.tiles.sec-tiles', t1, t2, t3, t4));
+  const progressBanner = cveSt.running ? (() => {
+    const tot = Math.max(1, cveSt.batchTotal || ((cveSt.batchDone || 0) + (cveSt.queued || 0) + 1));
+    const done = Math.min(tot, cveSt.batchDone || 0);
+    const pctVal = Math.max(5, Math.min(99, Math.round(((done + 0.35) / tot) * 100)));
+    return h('div.banner.glass', { style: 'margin-bottom:16px' },
+      h('div.glow', icon('shield')),
+      h('div', { style: 'flex:1' },
+        h('div.upprog-head',
+          h('b', `Analyse Trivy en cours (${done}/${tot} image${tot > 1 ? 's' : ''})`),
+          h('span.upprog-pct', `${pctVal} %`)),
+        h('div', { style: 'margin:8px 0 6px' }, progressBar(pctVal)),
+        h('p.faint', { style: 'font-size:12.5px' }, `Image en cours : ${cveSt.current?.imageRef || 'préparation…'}${cveSt.queued ? ` · ${cveSt.queued} en file d’attente` : ''}`)));
+  })() : null;
+
+  fill(body, progressBanner, h('div.tiles.sec-tiles', t1, t2, t3, t4));
 
   // Filtrage et tri par gravité décroissante
   const q = SEC.query.trim().toLowerCase();
