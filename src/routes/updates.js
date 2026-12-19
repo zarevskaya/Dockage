@@ -233,6 +233,7 @@ module.exports = router => {
         return send(400, { error: 'Image téléchargée refusée : étiquette org.opencontainers.image.title="dockage" absente' });
       }
       if (pulled.Id === meInfo.Image) {
+        checks.markUpdated(core.nameOf(me));
         return send(200, { upToDate: true, imageId: pulled.Id });
       }
 
@@ -261,6 +262,7 @@ module.exports = router => {
       };
       const created = await docker.create(helperName, helperBody);
       await docker.start(created.Id);
+      checks.markUpdated(core.nameOf(me));
       audit(req, 'auto-mise à jour de Dockage lancée', `${meInfo.Image.slice(7, 19)} → ${pulled.Id.slice(7, 19)}`, 'ok');
       send(200, { updating: true, from: meInfo.Image, to: pulled.Id });
     } catch (e) {

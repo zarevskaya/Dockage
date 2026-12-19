@@ -414,6 +414,7 @@ function openSelfUpdateModal() {
           cancelBtn.disabled = false;
           close();
           toast('Dockage est déjà sur la dernière version disponible.', 'ok');
+          refreshOverview(true);
           paintSelf();
           return;
         }
