@@ -89,7 +89,7 @@ function buildComposeSnippet({ url, token, readOnly, allowSelfUpdate = false }) 
     '',
     'services:',
     '  dockage-agent:',
-    '    image: dockage-agent:latest',
+    '    image: ghcr.io/zarevskaya/dockage-agent:latest',
     '    container_name: dockage-agent',
     '    restart: unless-stopped',
     '    init: true',

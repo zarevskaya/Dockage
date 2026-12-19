@@ -101,18 +101,13 @@ Tout se règle dans `.env` (modèle commenté : [`.env.example`](.env.example)),
 ### Agent distant
 L'image `ghcr.io/zarevskaya/dockage-agent:latest` est prête à l'emploi (aucun port à ouvrir sur le serveur distant).
 
-1. Dans **Dockage central**, allez dans **Serveurs › Ajouter un serveur** et copiez le jeton (`ENROLL_TOKEN`, valable 10 min, usage unique).
-2. Sur le **serveur distant**, récupérez [`agent/docker-compose.agent.yml`](agent/docker-compose.agent.yml) :
+1. Dans **Dockage central**, allez dans **Serveurs › Ajouter un serveur** : Dockage génère un `docker-compose.yml` complet et déjà pré-rempli (`DOCKAGE_URL`, `ENROLL_TOKEN`, options).
+2. Collez ce fichier dans un dossier sur le **serveur distant** et lancez :
    ```bash
-   mkdir -p dockage-agent && cd dockage-agent
-   curl -fsSL https://raw.githubusercontent.com/zarevskaya/Dockage/main/agent/docker-compose.agent.yml -o docker-compose.yml
-   ```
-3. Démarrez l'agent :
-   ```bash
-   DOCKAGE_URL=https://dockage.mondomaine.fr ENROLL_TOKEN=ton_jeton docker compose up -d
+   docker compose up -d
    ```
 
-Après le 1er démarrage, l'identité Ed25519 est sauvée dans `./agent-data/` : le jeton n'est plus nécessaire. *(Build local optionnel : `docker build -f Dockerfile.agent -t dockage-agent:latest .`)*
+Après le 1er démarrage, l'identité Ed25519 est sauvée dans `./agent-data/` : vous pouvez retirer `ENROLL_TOKEN` du fichier. Modèle de référence : [`agent/docker-compose.agent.yml`](agent/docker-compose.agent.yml).
 
 ### Dépannage rapide
 - **Téléphone perdu sans code de secours** : `docker exec dockage touch data/sans-2fa`, puis reconnectez-vous avec votre mot de passe pour désactiver la 2FA.
