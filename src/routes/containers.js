@@ -168,6 +168,7 @@ module.exports = router => {
               containersCount: a.containers ?? 0, runningCount: a.running ?? 0, updatesCount: a.updates ?? 0,
             },
             containers: [],
+            cve: null,
           };
         }
         try {
@@ -186,6 +187,7 @@ module.exports = router => {
               containersCount: list.length, runningCount, updatesCount,
             },
             containers: list,
+            cve: data.cve && typeof data.cve === 'object' ? { ...data.cve, nodeName: a.name } : null,
           };
         } catch (e) {
           return {
@@ -194,6 +196,7 @@ module.exports = router => {
               containersCount: a.containers ?? 0, runningCount: a.running ?? 0, updatesCount: a.updates ?? 0,
             },
             containers: [],
+            cve: null,
           };
         }
       }));
@@ -209,6 +212,21 @@ module.exports = router => {
       const totalCpus = nodes.reduce((s, n) => s + (n.online ? (n.host?.cpus || 0) : 0), 0);
       const totalMem = nodes.reduce((s, n) => s + (n.online ? (n.host?.mem || 0) : 0), 0);
 
+      const localCve = cve.status();
+      const allCves = [localCve, ...remoteResults.map(r => r.cve).filter(Boolean)];
+      const activeCve = allCves.find(x => x.running);
+      const mergedCve = {
+        ...localCve,
+        running: allCves.some(x => !!x.running),
+        current: activeCve?.current
+          ? { ...activeCve.current, imageRef: activeCve.nodeName ? `[${activeCve.nodeName}] ${activeCve.current.imageRef}` : activeCve.current.imageRef }
+          : null,
+        queued: allCves.reduce((s, x) => s + (Number(x.queued) || 0), 0),
+        batchDone: allCves.reduce((s, x) => s + (Number(x.batchDone) || 0), 0),
+        batchTotal: allCves.reduce((s, x) => s + (Number(x.batchTotal) || 0), 0),
+        lastRun: Math.max(0, ...allCves.map(x => Number(x.lastRun) || 0)),
+      };
+
       return send(200, {
         node: { id: 'all', name: 'Tous les serveurs', readOnly: false },
         nodes,
@@ -220,7 +238,7 @@ module.exports = router => {
         proxy: proxycheck.info(),
         schedule: settings.forDisplay(),
         startPage: ui.getStartPage(),
-        cve: cve.status(),
+        cve: mergedCve,
       });
     }
     if (node) {
@@ -232,6 +250,7 @@ module.exports = router => {
         const containers = (Array.isArray(data.containers) ? data.containers : [])
           .map(c => sanitizeRemoteContainer(c, { nodeId: node, nodeName: a?.name || node, readOnly: ro, nodeCpus: host.cpus || 1, nodeMem: host.mem || 0 }))
           .filter(Boolean);
+        const remoteCve = data.cve && typeof data.cve === 'object' ? data.cve : {};
         return send(200, {
           host,
           containers,
@@ -243,6 +262,16 @@ module.exports = router => {
           node: { id: node, name: a?.name || node, readOnly: ro },
           schedule: settings.forDisplay(),
           startPage: ui.getStartPage(),
+          cve: {
+            ...cve.getConfig(),
+            running: !!remoteCve.running,
+            current: remoteCve.current || null,
+            queued: Number(remoteCve.queued) || 0,
+            batchDone: Number(remoteCve.batchDone) || 0,
+            batchTotal: Number(remoteCve.batchTotal) || 0,
+            lastRun: Number(remoteCve.lastRun) || 0,
+            summary: remoteCve.summary || { scanned: 0, critical: 0, high: 0, medium: 0, low: 0, fixable: 0 },
+          },
         });
       } catch (e) { return failNode(send, e); }
     }
