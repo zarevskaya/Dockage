@@ -13,7 +13,7 @@ const docker = require('./docker');
 const agents = require('./agents');
 
 const router = createRouter();
-for (const name of ['auth', 'containers', 'updates', 'images', 'backups', 'notify', 'ui', 'agents']) require('./routes/' + name)(router);
+for (const name of ['auth', 'containers', 'updates', 'images', 'backups', 'notify', 'ui', 'agents', 'cve']) require('./routes/' + name)(router);
 
 const SECURITY_HEADERS = {
   'Content-Security-Policy': ["default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data:",

@@ -7,6 +7,9 @@ const settings = require('./settings');
 const checks = require('./checks');
 const jobs = require('./jobs');
 const agents = require('./agents');
+const cve = require('./cve');
+const docker = require('./docker');
+const core = require('./core');
 const { db, record } = require('./store');
 
 // Nouvelle version assez ancienne pour être installée automatiquement ? (date de première vue inconnue : on attend)
@@ -17,9 +20,27 @@ async function nightly() {
     const delay = settings.get().autoDelay;
     const all = await checks.checkAll();
     const auto = Object.entries(all).filter(([name, c]) => db.auto[name] && c.state === 'update');
-    const todo = auto.filter(([, c]) => ripe(c, delay)).map(([name]) => name);
-    const waiting = auto.filter(([, c]) => !ripe(c, delay)).map(([name]) => name);
+    const cveCfg = cve.getConfig();
+    let imgByName = null;
+    if (delay > 0 && cveCfg.enabled && cveCfg.bypassDelay && auto.length) {
+      imgByName = Object.create(null);
+      try {
+        for (const c of await docker.containers()) imgByName[core.nameOf(c)] = c.ImageID;
+      } catch {}
+    }
+    const todo = [], waiting = [], cveUrgent = [];
+    for (const [name, c] of auto) {
+      if (ripe(c, delay)) {
+        todo.push(name);
+      } else if (imgByName && cve.shouldBypassDelay(imgByName[name])) {
+        todo.push(name);
+        cveUrgent.push(name);
+      } else {
+        waiting.push(name);
+      }
+    }
     if (waiting.length) record(`mises à jour automatiques en attente (délai de prudence : ${delay} j)`, waiting.join(', '));
+    if (cveUrgent.length) record('mises à jour automatiques prioritaires (CVE : délai de prudence ignoré)', cveUrgent.join(', '));
     if (todo.length) record('mises à jour automatiques', todo.join(', '));
     for (const name of todo) jobs.queueUpdate(name, { by: 'automatique' });
   } catch (e) { record('mises à jour automatiques impossibles', e.message, '', 'err'); }
@@ -32,7 +53,7 @@ function nextAt({ h, m }, now = new Date()) {
   return t;
 }
 
-let started = false, first = null, checkTimer = null, nightTimer = null, plannedCheck = 0, plannedNight = 0;
+let started = false, first = null, checkTimer = null, nightTimer = null, cveTimer = null, plannedCheck = 0, plannedNight = 0;
 const check = () => {
   checks.checkAll().catch(e => console.error('Recherche des mises à jour :', e.message));
   const online = agents.listAgents().filter(a => a.online);
@@ -62,7 +83,19 @@ function planNight() {
   nightTimer = setTimeout(() => { if (!started) return; nightly().finally(() => { if (started) planNight(); }); }, night - Date.now());
   nightTimer.unref?.();
 }
-function plan() { planCheck(); planNight(); }
+function planCve() {
+  clearTimeout(cveTimer);
+  if (!started) return;
+  const cfg = cve.getConfig();
+  if (!cfg.enabled) return;
+  const every = cfg.intervalHours * 36e5;
+  cveTimer = setTimeout(() => {
+    if (!started) return;
+    cve.scanAll().catch(e => console.error('Analyse CVE :', e.message)).finally(() => { if (started) planCve(); });
+  }, every);
+  cveTimer.unref?.();
+}
+function plan() { planCheck(); planNight(); planCve(); }
 
 function start() {
   if (started) return;
@@ -70,8 +103,9 @@ function start() {
   first = setTimeout(check, 20000); first.unref?.();
   plan();
 }
-function stop() { started = false; clearTimeout(first); clearTimeout(checkTimer); clearTimeout(nightTimer); }
+function stop() { started = false; clearTimeout(first); clearTimeout(checkTimer); clearTimeout(nightTimer); clearTimeout(cveTimer); }
 settings.onChange(() => { if (started) plan(); });
+cve.onChange(() => { if (started) planCve(); });
 
 const next = () => ({ check: plannedCheck, night: plannedNight });
 

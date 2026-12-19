@@ -366,12 +366,18 @@ function updateUpdates() {
     } });
     const activeJob = activeByKey.get(upKey(c));
     const running = !!activeJob;
-    // Délai de prudence : la nouvelle version n'est installée la nuit qu'après N jours depuis sa première vue.
+    // Délai de prudence : la nouvelle version n'est installée la nuit qu'après N jours depuis sa première vue (sauf bypass CVE).
     let when = null;
     if (isLocalRow && st === 'update' && c.auto && !running) {
       const delay = sch.autoDelay || 0;
       const left = delay && chk.seenAt ? Math.ceil((chk.seenAt + delay * 86400e3 - Date.now()) / 86400e3) : 0;
-      when = h('span.faint', { style: 'font-size:12px' }, left > 0 ? `auto dans ${left} j (délai de prudence)` : `auto cette nuit à ${sch.autoTime}`);
+      const cveCfg = o.cve;
+      const cveCounts = c.cve?.counts;
+      const cveUrgent = !!(cveCfg?.enabled && cveCfg?.bypassDelay && cveCounts
+        && (cveCfg.minSeverity === 'CRITICAL' ? cveCounts.critical > 0 : (cveCounts.critical > 0 || cveCounts.high > 0)));
+      when = h('span.faint', { style: 'font-size:12px' }, left > 0
+        ? (cveUrgent ? `auto cette nuit à ${sch.autoTime} (correctif CVE)` : `auto dans ${left} j (délai de prudence)`)
+        : `auto cette nuit à ${sch.autoTime}`);
     }
     let pick = h('span.upsel-none');
     if (st === 'update' && !running && !isRo) {
@@ -395,7 +401,7 @@ function updateUpdates() {
       pick,
       h('span.dot.' + safeDotState(c.state)),
       h('div.who',
-        h('div.who-top', h('b', c.name), isAll && c.nodeName ? h('span.chip.srvtag', c.nodeName) : null),
+        h('div.who-top', h('b', c.name), isAll && c.nodeName ? h('span.chip.srvtag', c.nodeName) : null, cveChip(c)),
         h('span.mono', c.image),
         st === 'error' ? h('span.faint', { style: 'font-size:12px' }, chk.error) : null,
         when),

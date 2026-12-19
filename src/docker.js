@@ -106,8 +106,8 @@ function demux(tty, onLine) {
 }
 
 // Flux de journaux (suivi en direct) : renvoie la réponse HTTP de Docker, à lire avec demux().
-const logStream = (id, { tail = 300, follow = true, since } = {}) =>
-  raw('GET', `/containers/${enc(id)}/logs?${q({ stdout: 1, stderr: 1, timestamps: 1, tail, follow: follow ? 1 : 0, since })}`, { timeout: 0 });
+const logStream = (id, { tail = 300, follow = true, since, timestamps = true } = {}) =>
+  raw('GET', `/containers/${enc(id)}/logs?${q({ stdout: 1, stderr: 1, timestamps: timestamps ? 1 : 0, tail, follow: follow ? 1 : 0, since })}`, { timeout: 0 });
 
 // Dernières lignes du journal d'un conteneur (texte), pour expliquer un échec.
 async function lastLogs(id, n = 30) {
@@ -185,6 +185,7 @@ module.exports = {
   restart: (id, t = 10) => api('POST', `/containers/${enc(id)}/restart?t=${t}`, { timeout: (t + 30) * 1000 }),
   rename: (id, name) => api('POST', `/containers/${enc(id)}/rename?${q({ name })}`),
   remove: (id, force = false) => api('DELETE', `/containers/${enc(id)}?${q({ force: force ? 1 : 0, v: 0 })}`),
+  wait: (id, timeout = 300000) => api('POST', `/containers/${enc(id)}/wait`, { timeout }),
   create: (name, body) => api('POST', `/containers/create?${q({ name })}`, { body }),
   connect: (net, Container, EndpointConfig) => api('POST', `/networks/${enc(net)}/connect`, { body: { Container, EndpointConfig } }),
   stats: id => api('GET', `/containers/${enc(id)}/stats?stream=false&one-shot=true`, { timeout: 10000 }),

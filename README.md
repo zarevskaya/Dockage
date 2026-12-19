@@ -49,6 +49,7 @@ Ouvrez `http://IP-du-serveur:3088`, saisissez le code d'installation et créez v
 - **Vue globale** — Tous vos conteneurs regroupés par projet compose : état, ports, CPU et mémoire en direct.
 - **Actions & journaux** — Démarrer, arrêter, redémarrer en un clic et suivre les logs en direct avec filtre.
 - **Mises à jour & rollback** — Détection régulière (Docker Hub, `ghcr.io`, `lscr.io`…), mise à jour manuelle ou automatique la nuit, **auto-mise à jour de Dockage en 1 clic** (Réglages › Dockage) et **retour en arrière automatique** si le nouveau conteneur ne démarre pas ou échoue au healthcheck.
+- **Failles de sécurité (CVE · Trivy)** — Option activable dans **Réglages › Mises à jour** : analyse séquentielle des images locales via un conteneur éphémère Trivy durci (socket en lecture seule), badges Critique/Haute, détail des CVE dans le tiroir avec bouton **Patcher maintenant** et possibilité d'ignorer le délai de prudence en cas de CVE critique/haute.
 - **Nettoyage & disques** — Suppression des anciennes images inutilisées et surveillance de l'espace disque (`DISKS_PATH`).
 - **Alertes** — Notifications **Gotify (HTTPS)** et **e-mail (SMTP)** : nouvel appareil, échecs de connexion, résumé des mises à jour nocturnes, mise à jour interrompue.
 - **Multi-serveurs (Agents)** — Pilotage de plusieurs serveurs via connexion sortante `wss://` (zéro port ouvert côté distant), enrôlement unique et authentification Ed25519.

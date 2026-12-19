@@ -228,8 +228,9 @@ async function settingsAlerts(body) {
 }
 
 function settingsUpdates(body) {
-  body.append(h('div.card.glass#cardschedule'));
+  body.append(h('div.card.glass#cardschedule'), h('div.card.glass#cardcve'));
   paintSchedule(S.overview?.schedule || {});
+  paintCveSettings();
 }
 
 function settingsDockage(body) {
@@ -275,6 +276,76 @@ function paintSchedule(sch) {
     h('p.faint', { style: 'font-size:12.5px;margin-top:14px' }, sch.custom
       ? 'Choisis ici : ils passent avant le fichier .env.'
       : 'Valeurs de départ du fichier .env (CHECK_HOURS, AUTO_UPDATE_TIME, AUTO_UPDATE_DELAY). Seuls les conteneurs marqués « Auto » sur la page Mises à jour sont concernés.'));
+}
+
+/* ---------- Analyse des failles CVE (Trivy éphémère, serveur local) ---------- */
+async function paintCveSettings(st) {
+  const card = $('#cardcve'); if (!card) return;
+  if (!st) {
+    try { st = await api('GET', '/api/cve'); }
+    catch (e) { fill(card, h('h3', icon('shield'), 'Failles de sécurité (CVE)'), h('p.error', e.message)); return; }
+  }
+  const err = h('p.error');
+  const enBox = h('input', { type: 'checkbox', checked: !!st.enabled });
+  const bypassBox = h('input', { type: 'checkbox', checked: !!st.bypassDelay });
+  const hours = h('input.input.num', { type: 'number', min: 6, max: 168, step: 1, inputmode: 'numeric', value: String(st.intervalHours || 24), style: 'width:84px;display:inline-block;margin:0 8px' });
+  hours.value = String(st.intervalHours || 24);
+  const sevSel = h('select.input', { style: 'width:auto;display:inline-block;margin-left:8px' },
+    h('option', { value: 'HIGH', selected: st.minSeverity !== 'CRITICAL' }, 'Critique ou Haute'),
+    h('option', { value: 'CRITICAL', selected: st.minSeverity === 'CRITICAL' }, 'Critique uniquement'));
+  sevSel.value = st.minSeverity === 'CRITICAL' ? 'CRITICAL' : 'HIGH';
+  const saveBtn = h('button.btn.primary', { type: 'submit' }, 'Enregistrer');
+  const scanBtn = st.enabled ? h('button.btn', { type: 'button', disabled: !!st.running, onclick: async e => {
+    await busy(e.currentTarget, async () => {
+      try {
+        const next = await api('POST', '/api/cve/scan', {});
+        toast('Analyse CVE lancée en arrière-plan…', 'info');
+        paintCveSettings(next);
+      } catch (x) { toast(x.message, 'err'); }
+    });
+  } }, icon('shield'), st.running ? 'Analyse en cours…' : 'Analyser toutes les images maintenant') : null;
+
+  const optsWrap = h('div', { style: st.enabled ? '' : 'opacity:.55' },
+    h('div.field', h('label', 'Fréquence d’analyse automatique'), h('div', 'toutes les', hours, 'heures')),
+    h('div.field',
+      h('label.switch', bypassBox, h('span.t'), 'Ignorer le délai de prudence en cas de CVE'),
+      h('div', { style: 'margin-top:8px;font-size:13px' }, 'Seuil :', sevSel),
+      h('p.hint', { style: 'margin:6px 0 0' }, 'Si un conteneur en mode « Auto » possède une faille au-dessus de ce seuil et qu’une nouvelle image est disponible, la mise à jour nocturne est appliquée dès cette nuit sans attendre le délai de prudence.')));
+  enBox.addEventListener('change', () => { optsWrap.style.opacity = enBox.checked ? '' : '.55'; });
+
+  const sum = st.summary || {};
+  const statusLine = st.running
+    ? h('p.muted', { style: 'font-size:13px;margin-top:10px' }, `Analyse en cours : ${st.current?.imageRef || 'image'}${st.queued ? ` (${st.queued} en attente)` : ''}…`)
+    : st.lastRun
+      ? h('p.faint', { style: 'font-size:12.5px;margin-top:10px' },
+          `Dernière analyse ${ago(st.lastRun)} · ${sum.scanned || 0} image(s) : ${sum.critical || 0} critique(s), ${sum.high || 0} haute(s), ${sum.medium || 0} moyenne(s), ${sum.low || 0} basse(s) (${sum.fixable || 0} corrigibles).`)
+      : null;
+
+  fill(card,
+    h('h3', icon('shield'), 'Failles de sécurité (CVE · Trivy)'),
+    h('p.muted', { style: 'font-size:13px;margin-bottom:14px' }, 'Analyse vos images Docker locales une par une via un conteneur éphémère Trivy durci (socket en lecture seule, cache dans le volume dockage-trivy-cache).'),
+    h('form', { onsubmit: async e => {
+      e.preventDefault(); err.textContent = '';
+      await busy(saveBtn, async () => {
+        try {
+          const val = /^\d+$/.test(String(hours.value).trim()) ? +hours.value : hours.value;
+          const next = await api('PUT', '/api/cve/config', {
+            enabled: enBox.checked,
+            intervalHours: val,
+            bypassDelay: bypassBox.checked,
+            minSeverity: sevSel.value,
+          });
+          if (S.overview) S.overview.cve = next;
+          toast(next.enabled ? 'Analyse CVE enregistrée' : 'Analyse CVE désactivée', 'ok');
+          paintCveSettings(next);
+        } catch (x) { err.textContent = x.message; }
+      });
+    } },
+      h('div.field', h('label.switch', enBox, h('span.t'), 'Activer l’analyse des failles CVE')),
+      optsWrap,
+      err,
+      h('div.row', { style: 'flex-wrap:wrap' }, saveBtn, scanBtn)),
+    statusLine);
 }
 
 /* Âge de l'image de Dockage et auto-mise à jour en 1 clic via un conteneur helper éphémère. */

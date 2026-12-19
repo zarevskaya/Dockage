@@ -214,6 +214,22 @@ function paintCores() {
     sparkline(nas.map(x => x.cores[i]), { height: 28, max: top })))));
 }
 
+function cveChip(c) {
+  const counts = c?.cve?.counts;
+  if (!counts) return null;
+  const crit = counts.critical || 0, high = counts.high || 0;
+  if (!crit && !high) return null;
+  const parts = [];
+  if (crit) parts.push(`${crit} crit.`);
+  if (high) parts.push(`${high} haute${high > 1 ? 's' : ''}`);
+  const title = `Failles CVE : ${crit} critique(s), ${high} haute(s), ${counts.medium || 0} moyenne(s), ${counts.low || 0} basse(s) (${counts.fixable || 0} corrigibles)`;
+  return h('button.chip.cve-btn' + (crit ? '.err' : '.warn'), {
+    type: 'button',
+    title,
+    onclick: e => { e.stopPropagation(); openDrawer(c.id, 'cve', c.nodeId); },
+  }, icon('shield'), parts.join(' · '));
+}
+
 function statusChips(c, compact = false) {
   const out = [];
   const st = c.check?.state;
@@ -221,6 +237,8 @@ function statusChips(c, compact = false) {
   else if (st === 'update') out.push(h('span.chip.update', icon('up'), 'Mise à jour'));
   else if (st === 'local' && !compact) out.push(h('span.chip', { title: 'Image construite sur le NAS : rien à télécharger' }, 'Image locale'));
   else if (st === 'error' && !compact) out.push(h('span.chip.warn', { title: c.check.error }, 'Version inconnue'));
+  const cv = cveChip(c);
+  if (cv) out.push(cv);
   if (c.auto && !compact) out.push(h('span.chip.auto', { title: `Mise à jour automatique la nuit à ${S.overview?.schedule?.autoTime}` }, 'Auto'));
   if (c.health === 'unhealthy') out.push(h('span.chip.err', 'En mauvaise santé'));
   const cNode = S.node === 'all' ? (c.nodeId || 'local') : (S.node || 'local');

@@ -828,3 +828,28 @@ code.secret{font-size:12.5px;color:var(--text);background:rgba(var(--fg-rgb),.06
 @keyframes ptr-spin{to{transform:rotate(360deg)}}
 .ptr-pill.is-loading .ptr-ico{font-size:0;border:2px solid rgba(var(--v-rgb),.28);border-top-color:var(--v);border-radius:50%;animation:ptr-spin .7s linear infinite}
 :root[data-motion="always"] .ptr-pill.is-loading .ptr-ico{animation:ptr-spin .7s linear infinite!important}
+/* Failles de sécurité (CVE · Trivy) */
+.chip.cve-btn{cursor:pointer;font-family:inherit;line-height:inherit;transition:filter .15s}
+.chip.cve-btn:hover{filter:brightness(1.12)}
+.cve-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0 18px}
+.cve-stat{display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 8px;border-radius:var(--r2);border:1px solid var(--line);background:rgba(var(--panel-rgb),.6)}
+.cve-stat b{font-size:20px;line-height:1.1}
+.cve-stat span{font-size:11.5px;color:var(--muted)}
+.cve-stat.crit b{color:#ff5c7c}
+.cve-stat.high b{color:#f5a524}
+.cve-stat.med b{color:var(--c)}
+.cve-stat.low b{color:var(--muted)}
+.cve-list{border-radius:var(--r2);overflow:hidden}
+.cve-item{padding:11px 14px;border-bottom:1px solid var(--line);display:grid;gap:4px}
+.cve-item:last-child{border-bottom:0}
+.cve-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px}
+.cve-id{font-weight:600;color:var(--text);text-decoration:none}
+a.cve-id:hover{text-decoration:underline;color:var(--c)}
+.cve-pkg{font-size:12.5px;color:var(--muted)}
+.cve-meta{font-size:12px;line-height:1.4;word-break:break-word}
+.cve-sev{font-size:11px;font-weight:600;padding:2px 7px;border-radius:99px;text-transform:uppercase;letter-spacing:.03em}
+.cve-sev.critical{background:rgba(255,92,124,.18);color:#ff5c7c;border:1px solid rgba(255,92,124,.35)}
+.cve-sev.high{background:rgba(245,165,36,.16);color:#f5a524;border:1px solid rgba(245,165,36,.35)}
+.cve-sev.medium{background:rgba(var(--c-rgb),.14);color:var(--c);border:1px solid rgba(var(--c-rgb),.3)}
+.cve-sev.low{background:rgba(var(--fg-rgb),.06);color:var(--muted);border:1px solid var(--line)}
+@media (max-width:600px){.cve-grid{grid-template-columns:repeat(2,1fr)}}

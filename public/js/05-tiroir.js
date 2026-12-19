@@ -36,7 +36,7 @@ async function openDrawer(id, tab = 'apercu', nodeId = null) {
       h('div.chips', statusChips(x)),
       h('button.ib', { onclick: () => closeDrawer(), 'aria-label': 'Fermer' }, icon('x')));
   };
-  const TABS = { apercu: 'Aperçu', logs: 'Journaux', maj: 'Mise à jour' };
+  const TABS = { apercu: 'Aperçu', logs: 'Journaux', maj: 'Mise à jour', cve: 'Sécurité' };
   const show = t => {
     stopTab?.(); stopTab = null; D.onStats = null; D.onJobs = null;
     fill(tabsEl, ...Object.entries(TABS).map(([k, l]) => h('button' + (k === t ? '.on' : ''), { onclick: () => show(k) }, l)));
@@ -44,6 +44,7 @@ async function openDrawer(id, tab = 'apercu', nodeId = null) {
     if (t === 'apercu') overviewTab();
     if (t === 'logs') stopTab = logsTab(body, id, targetNode);
     if (t === 'maj') updateTab();
+    if (t === 'cve') stopTab = cveTab();
   };
 
   async function loadDetail() {
@@ -134,6 +135,129 @@ async function openDrawer(id, tab = 'apercu', nodeId = null) {
     loadDetail().then(draw);
     draw();
     D.onJobs = draw;
+  }
+
+  function cveTab() {
+    const box = h('div', h('div.skel', { style: 'height:120px' }));
+    body.append(box);
+    if (!isLocalNode) {
+      fill(box, h('div.card.glass', h('h3', icon('shield'), 'Analyse CVE (serveur local)'),
+        h('p', 'L’analyse des vulnérabilités CVE via Trivy est disponible uniquement sur le serveur local dans cette version.')));
+      return null;
+    }
+    let poll = null, stopped = false;
+    const load = async () => {
+      try {
+        const data = await api('GET', `/api/containers/${encodeURIComponent(id)}/cve`);
+        if (stopped || !box.isConnected) return;
+        paint(data);
+        clearTimeout(poll);
+        if (data.scanning) poll = setTimeout(load, 2500);
+      } catch (e) {
+        if (!stopped && box.isConnected) fill(box, h('p.error', e.message));
+      }
+    };
+    const triggerScan = async btn => {
+      await busy(btn, async () => {
+        try {
+          await api('POST', `/api/containers/${encodeURIComponent(id)}/cve/scan`, {});
+          toast('Analyse CVE lancée…', 'info');
+          await load();
+        } catch (e) { toast(e.message, 'err'); }
+      });
+    };
+    const paint = data => {
+      const x = c();
+      if (!data.enabled) {
+        fill(box, h('div.card.glass', h('h3', icon('shield'), 'Analyse des failles CVE désactivée'),
+          h('p', 'Activez l’analyse CVE (Trivy) dans Réglages › Mises à jour pour détecter les vulnérabilités de vos images et accélérer les correctifs.'),
+          h('button.btn.primary', { type: 'button', onclick: () => { closeDrawer(); location.hash = '#/reglages/mises-a-jour'; } }, icon('settings'), 'Ouvrir les réglages')));
+        return;
+      }
+      const scan = data.scan;
+      const counts = scan?.counts;
+      const urgent = counts && ((counts.critical || 0) > 0 || (counts.high || 0) > 0);
+      const scanBtn = h('button.btn.sm', { type: 'button', disabled: !!data.scanning, onclick: e => triggerScan(e.currentTarget) },
+        icon('shield'), data.scanning ? 'Analyse en cours…' : 'Analyser cette image');
+      const patchBtn = urgent && data.updateAvailable && !data.self && x
+        ? h('button.btn.sm.primary', { type: 'button', onclick: e => askUpdate(x.name, e.currentTarget, targetNode) }, icon('up'), 'Patcher maintenant')
+        : null;
+      const checkBtn = urgent && !data.updateAvailable && !data.self
+        ? h('button.btn.sm.ghost', { type: 'button', onclick: async e => {
+            await busy(e.currentTarget, async () => {
+              try { await api('POST', '/api/updates/check', {}); await refreshOverview(); await load(); }
+              catch (er) { toast(er.message, 'err'); }
+            });
+          } }, icon('update'), 'Vérifier les mises à jour')
+        : null;
+
+      let banner;
+      if (data.scanning) {
+        banner = h('div.banner.glass', h('div.glow', icon('shield')),
+          h('div', { style: 'flex:1' }, h('h3', 'Analyse Trivy en cours…'),
+            h('p', 'Un conteneur éphémère Trivy analyse cette image. Le premier scan télécharge la base CVE (quelques dizaines de secondes).')));
+      } else if (scan?.error) {
+        banner = h('div.banner.glass', h('div.glow', icon('alert')),
+          h('div', { style: 'flex:1' }, h('h3', 'Dernière analyse en erreur'), h('p', scan.error),
+            scan.at ? h('p.faint', { style: 'font-size:12px;margin-top:4px' }, `Tenté ${ago(scan.at)}`) : null),
+          scanBtn);
+      } else if (!counts) {
+        banner = h('div.banner.glass', h('div.glow', icon('shield')),
+          h('div', { style: 'flex:1' }, h('h3', 'Image pas encore analysée'),
+            h('p', 'Lancez une analyse ponctuelle ou attendez le prochain cycle automatique.')),
+          scanBtn);
+      } else if (urgent) {
+        banner = h('div.banner.glass', h('div.glow', icon('alert')),
+          h('div', { style: 'flex:1' },
+            h('h3', `${counts.critical ? plural(counts.critical, 'faille critique', 'failles critiques') : plural(counts.high, 'faille haute', 'failles hautes')} détectée${(counts.critical || counts.high) > 1 ? 's' : ''}`),
+            h('p', data.updateAvailable && !data.self
+              ? 'Une nouvelle image est disponible sur le registre : vous pouvez patcher ce conteneur maintenant (avec retour en arrière automatique).'
+              : data.self
+                ? 'Pour mettre à jour Dockage lui-même, ouvrez Réglages › Dockage › Mettre à jour Dockage.'
+                : 'Aucune nouvelle image publiée pour cette étiquette pour le moment.'),
+            h('p.faint', { style: 'font-size:12px;margin-top:4px' }, `Analysé ${ago(scan.at)} · ${counts.fixable || 0} corrigibles`)),
+          h('div.row', { style: 'flex-wrap:wrap;justify-content:flex-end' }, patchBtn, checkBtn, scanBtn));
+      } else {
+        banner = h('div.banner.glass', h('div.glow', icon('check')),
+          h('div', { style: 'flex:1' },
+            h('h3', 'Aucune faille critique ou haute'),
+            h('p', `${counts.medium || 0} moyenne(s), ${counts.low || 0} basse(s).`),
+            h('p.faint', { style: 'font-size:12px;margin-top:4px' }, `Analysé ${ago(scan.at)}`)),
+          scanBtn);
+      }
+
+      const summaryGrid = counts ? h('div.cve-grid',
+        h('div.cve-stat.crit', h('b', String(counts.critical || 0)), h('span', 'Critiques')),
+        h('div.cve-stat.high', h('b', String(counts.high || 0)), h('span', 'Hautes')),
+        h('div.cve-stat.med', h('b', String(counts.medium || 0)), h('span', 'Moyennes')),
+        h('div.cve-stat.low', h('b', String(counts.low || 0)), h('span', 'Basses'))) : null;
+
+      const SEV_FR = { CRITICAL: 'Critique', HIGH: 'Haute', MEDIUM: 'Moyenne', LOW: 'Basse' };
+      const vulns = Array.isArray(scan?.vulns) ? scan.vulns : [];
+      const listEl = vulns.length ? [
+        h('div.section-title', `Vulnérabilités (${vulns.length}${counts && (counts.critical + counts.high + counts.medium + counts.low) > vulns.length ? '+' : ''})`),
+        h('div.cve-list.glass', vulns.map(v => {
+          const safeId = /^CVE-\d{4}-\d+$/i.test(v.id) ? v.id : null;
+          const idEl = safeId
+            ? h('a.mono.cve-id', { href: `https://avd.aquasec.com/nvd/${encodeURIComponent(safeId.toLowerCase())}`, target: '_blank', rel: 'noopener noreferrer' }, v.id)
+            : h('span.mono.cve-id', v.id);
+          return h('div.cve-item',
+            h('div.cve-top',
+              h('span.cve-sev.' + v.severity.toLowerCase(), SEV_FR[v.severity] || v.severity),
+              idEl,
+              h('span.mono.cve-pkg', v.pkg),
+              h('span.spacer'),
+              v.fixed ? h('span.chip.ok', `Fix : ${v.fixed}`) : h('span.chip', 'Sans correctif')),
+            h('div.cve-meta',
+              h('span.mono.faint', `Installé : ${v.installed || '—'}`),
+              v.title ? h('span.muted', ` · ${v.title}`) : null));
+        })),
+      ] : null;
+
+      fill(box, banner, summaryGrid, listEl);
+    };
+    load();
+    return () => { stopped = true; clearTimeout(poll); };
   }
 
   renderHead();

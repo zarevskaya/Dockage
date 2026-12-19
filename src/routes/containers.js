@@ -15,6 +15,7 @@ const sessions = require('../sessions');
 const settings = require('../settings');
 const ui = require('../ui');
 const agents = require('../agents');
+const cve = require('../cve');
 
 const ID = '([a-f0-9]{12,64})';
 const FANOUT_TIMEOUT_MS = 8000;
@@ -91,7 +92,10 @@ function sanitizeRemoteContainer(c, { nodeId, nodeName, readOnly, nodeCpus, node
 db.auto = Object.assign(Object.create(null), db.auto || {});
 const summary = c => {
   const name = core.nameOf(c);
-  return core.formatSummary(c, { check: db.checks[name] || null, auto: !!db.auto[name], selfLabels: [SELF_LABEL] });
+  const out = core.formatSummary(c, { check: db.checks[name] || null, auto: !!db.auto[name], selfLabels: [SELF_LABEL] });
+  const cveSum = cve.summaryFor(c.ImageID);
+  if (cveSum) out.cve = cveSum;
+  return out;
 };
 
 async function fetchLocalOverview() {
@@ -200,6 +204,7 @@ module.exports = router => {
         proxy: proxycheck.info(),
         schedule: settings.forDisplay(),
         startPage: ui.getStartPage(),
+        cve: cve.status(),
       });
     }
     if (node) {
@@ -232,6 +237,7 @@ module.exports = router => {
         proxy: proxycheck.info(),
         schedule: settings.forDisplay(),
         startPage: ui.getStartPage(),
+        cve: cve.status(),
       });
     } catch (e) { send(502, { error: e.message }); }
   });
