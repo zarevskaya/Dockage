@@ -409,7 +409,7 @@ function createAgentRuntime(opts = {}) {
         }
 
         const loaded = await docker.inspectImage(t.imageId);
-        if (loaded.Config?.Labels?.['org.opencontainers.image.title'] !== 'dockage-agent') {
+        if (String(loaded.Config?.Labels?.['org.opencontainers.image.title'] || '').toLowerCase() !== 'dockage-agent') {
           throw Object.assign(new Error('Image refusée : étiquette dockage-agent absente'), { status: 400 });
         }
 
@@ -457,6 +457,61 @@ function createAgentRuntime(opts = {}) {
           abortTransfer('annulé par le central');
         }
         return { aborted: true };
+      }
+
+      case 'agent.update.pull': {
+        if (!canSelfUpdate) {
+          throw Object.assign(new Error('Auto-mise à jour désactivée sur cet agent (ajoutez ALLOW_SELF_UPDATE=true dans son docker-compose.yml)'), { status: 403 });
+        }
+        const me = findSelfContainer(await docker.containers());
+        if (!me) {
+          throw Object.assign(new Error('Conteneur dockage-agent introuvable (étiquette dockage.agent requise)'), { status: 409 });
+        }
+        const meInfo = await docker.inspect(me.id);
+        const ref = String(meInfo.Config?.Image || '').trim();
+        if (!ref || ref.startsWith('sha256:') || !ref.includes('/')) {
+          throw Object.assign(new Error(`L’image « ${ref || '?'} » n’est pas une image de registre (ex. ghcr.io/zarevskaya/dockage-agent:latest)`), { status: 400 });
+        }
+        await docker.pull(ref);
+        const pulled = await docker.inspectImage(ref);
+        if (String(pulled.Config?.Labels?.['org.opencontainers.image.title'] || '').toLowerCase() !== 'dockage-agent') {
+          throw Object.assign(new Error('Image téléchargée refusée : étiquette org.opencontainers.image.title="dockage-agent" absente'), { status: 400 });
+        }
+        if (pulled.Id === meInfo.Image) {
+          if (checksMap[me.name]) { checksMap[me.name].state = 'uptodate'; checksMap[me.name].at = Date.now(); saveState(); }
+          return { upToDate: true, imageId: pulled.Id };
+        }
+        const sockMount = (meInfo.Mounts || []).find(m => m.Destination === '/var/run/docker.sock');
+        const hostSock = sockMount?.Source || '/var/run/docker.sock';
+        if (typeof opts.onSelfUpdate === 'function') {
+          await opts.onSelfUpdate({ targetContainerId: me.id, targetImageId: pulled.Id, hostSock });
+        } else {
+          const helperName = `dockage-agent-updater-${crypto.randomBytes(4).toString('hex')}`;
+          const helperBody = {
+            Image: pulled.Id,
+            Entrypoint: ['node', '/app/agent/self-update.js'],
+            User: `${process.getuid()}:${process.getgid()}`,
+            Env: [
+              `TARGET_CONTAINER_ID=${me.id}`,
+              `TARGET_IMAGE_ID=${pulled.Id}`,
+              ...(process.env.DOCKAGE_TEST_TIMING === '1' ? ['DOCKAGE_TEST_TIMING=1'] : []),
+            ],
+            Labels: { 'dockage.agent.updater': 'true' },
+            HostConfig: {
+              AutoRemove: true,
+              ReadonlyRootfs: true,
+              CapDrop: ['ALL'],
+              SecurityOpt: ['no-new-privileges:true'],
+              Binds: [`${hostSock}:/var/run/docker.sock`],
+              Memory: 128 * 1024 * 1024,
+              PidsLimit: 64,
+            },
+          };
+          const created = await docker.create(helperName, helperBody);
+          await docker.start(created.Id);
+        }
+        if (checksMap[me.name]) { checksMap[me.name].state = 'uptodate'; checksMap[me.name].at = Date.now(); saveState(); }
+        return { updating: true, from: me.imageId, to: pulled.Id };
       }
 
       case 'cve.status':
@@ -516,6 +571,7 @@ function createAgentRuntime(opts = {}) {
         type: 'status',
         readOnly,
         allowSelfUpdate: canSelfUpdate,
+        selfUpdateAvailable: !!(selfInfo && checksMap[selfInfo.name]?.state === 'update'),
         imageId: opts.selfImageId || selfInfo?.imageId || '',
         host: { name: info.Name, version: info.ServerVersion, cpus: info.NCPU, mem: info.MemTotal },
         summary: { containers: list.length, running, updates, checked: lastCheck > 0 },

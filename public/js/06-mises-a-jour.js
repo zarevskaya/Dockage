@@ -290,7 +290,7 @@ function updateUpdates() {
     const suRaw = a.selfUpdateJob || null;
     const su = typeof isSuVisible === 'function' && isSuVisible(a.id, suRaw) ? suRaw : null;
     const suActive = !!(su && (su.state === 'running' || su.state === 'reconnecting'));
-    const outdated = !!(localImg && a.imageId && a.imageId !== localImg.id);
+    const outdated = !!(localImg && a.imageId && a.imageId !== localImg.id) || !!a.selfUpdateAvailable;
     return { a, su, suActive, outdated };
   }).filter(x => x.outdated || x.su);
   const outdatedAgents = agentItems.filter(x => x.outdated && !x.suActive);

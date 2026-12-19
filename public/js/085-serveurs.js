@@ -178,7 +178,7 @@ function updateServers() {
     const suRaw = a.selfUpdateJob || null;
     const su = isSuVisible(a.id, suRaw) ? suRaw : null;
     const suActive = !!(su && (su.state === 'running' || su.state === 'reconnecting'));
-    const agentOutdated = !!(localImg && a.imageId && a.imageId !== localImg.id);
+    const agentOutdated = !!(localImg && a.imageId && a.imageId !== localImg.id) || !!a.selfUpdateAvailable;
     const canPushUpdate = agentOutdated && a.online && !a.readOnly && a.allowSelfUpdate && !suActive;
     const roBox = h('input', {
       type: 'checkbox',

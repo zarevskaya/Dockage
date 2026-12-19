@@ -25,6 +25,7 @@ const MUTATING_OPS = new Set([
   'agent.update.chunk',
   'agent.update.finish',
   'agent.update.abort',
+  'agent.update.pull',
   'cve.scanAll',
   'cve.scanImage',
 ]);

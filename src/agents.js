@@ -145,6 +145,7 @@ function publicAgent(a) {
     readOnlyPolicy: !!a.readOnly,
     readOnlyAgent: !!conn?.readOnlyAgent,
     allowSelfUpdate: !!conn?.allowSelfUpdate && !a.readOnly && !conn?.readOnlyAgent,
+    selfUpdateAvailable: !!conn?.selfUpdateAvailable,
     imageId: conn?.imageId || a.imageId || '',
     selfUpdateJob: suVisible ? publicSelfUpdate(su) : null,
     fingerprint: a.fingerprint || '',
@@ -488,6 +489,7 @@ function handleUpgrade(req, socket, head) {
       }
       if (typeof msg.readOnly === 'boolean') conn.readOnlyAgent = msg.readOnly;
       if (typeof msg.allowSelfUpdate === 'boolean') conn.allowSelfUpdate = msg.allowSelfUpdate && !conn.readOnlyAgent;
+      if (typeof msg.selfUpdateAvailable === 'boolean') conn.selfUpdateAvailable = msg.selfUpdateAvailable;
       if (IMG_ID_RE.test(String(msg.imageId || ''))) {
         conn.imageId = String(msg.imageId);
         if (a && a.imageId !== conn.imageId) { a.imageId = conn.imageId; dirty = true; }
@@ -638,26 +640,63 @@ async function startSelfUpdate(agentId) {
     throw Object.assign(new Error(`Une mise à jour de « ${a.name} » est déjà en cours`), { status: 409 });
   }
   const localImg = await localAgentImage({ fresh: true });
-  if (!localImg) {
-    throw Object.assign(new Error('Image dockage-agent:latest introuvable sur le serveur central. Construisez-la d’abord (docker build -f Dockerfile.agent -t dockage-agent:latest .).'), { status: 404 });
-  }
-  if (conn.imageId && conn.imageId === localImg.id) {
-    throw Object.assign(new Error(`L’agent « ${a.name} » utilise déjà la dernière image dockage-agent:latest.`), { status: 409 });
+  const canPushLocal = !!(localImg && (!conn.imageId || conn.imageId !== localImg.id));
+  if (!canPushLocal && !conn.selfUpdateAvailable) {
+    if (localImg && conn.imageId === localImg.id) {
+      throw Object.assign(new Error(`L’agent « ${a.name} » utilise déjà la dernière image dockage-agent:latest.`), { status: 409 });
+    }
+    throw Object.assign(new Error('Image dockage-agent:latest introuvable sur le serveur central et aucune mise à jour GHCR détectée pour cet agent.'), { status: 404 });
   }
 
   const job = {
     state: 'running',
     progress: 3,
-    phase: 'Préparation de l’envoi…',
-    targetImageId: localImg.id,
+    phase: canPushLocal ? 'Préparation de l’envoi…' : 'Téléchargement depuis le registre (GHCR)…',
+    targetImageId: canPushLocal ? localImg.id : null,
     at: Date.now(),
     end: null,
     error: null,
     reconnectTimer: null,
   };
   selfUpdates.set(agentId, job);
-  void runSelfUpdatePush(agentId, a.name, localImg, job);
+  if (canPushLocal) void runSelfUpdatePush(agentId, a.name, localImg, job);
+  else void runSelfUpdatePull(agentId, a.name, job);
   return publicSelfUpdate(job);
+}
+
+async function runSelfUpdatePull(agentId, name, job) {
+  try {
+    job.progress = 25;
+    job.phase = 'Téléchargement de la nouvelle image sur le serveur distant…';
+    const r = await call(agentId, 'agent.update.pull', {}, { timeout: 300000 });
+    if (r?.upToDate) {
+      job.state = 'ok';
+      job.progress = 100;
+      job.phase = 'Agent déjà à jour';
+      job.end = Date.now();
+      return;
+    }
+    if (r?.to) job.targetImageId = r.to;
+    job.state = 'reconnecting';
+    job.progress = 85;
+    job.phase = 'Remplacement et redémarrage de l’agent…';
+    const curConn = live.get(agentId);
+    if (curConn) curConn.selfUpdateAvailable = false;
+    job.reconnectTimer = setTimeout(() => {
+      if (job.state === 'reconnecting') {
+        job.state = 'err';
+        job.error = 'L’agent ne s’est pas reconnecté avec la nouvelle image dans les 90 s (vérifiez ses journaux).';
+        job.end = Date.now();
+        record('mise à jour agent échouée', `${name} : délai de reconnexion dépassé`, '', 'err');
+      }
+    }, 90000);
+    job.reconnectTimer.unref?.();
+  } catch (e) {
+    job.state = 'err';
+    job.error = e.message || 'Mise à jour de l’agent échouée';
+    job.end = Date.now();
+    record('mise à jour agent échouée', `${name} : ${job.error}`, '', 'err');
+  }
 }
 
 async function runSelfUpdatePush(agentId, name, localImg, job) {
