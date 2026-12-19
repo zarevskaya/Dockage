@@ -229,7 +229,7 @@ module.exports = router => {
 
       await docker.pull(ref);
       const pulled = await docker.inspectImage(ref);
-      if (pulled.Config?.Labels?.['org.opencontainers.image.title'] !== 'dockage') {
+      if (String(pulled.Config?.Labels?.['org.opencontainers.image.title'] || '').toLowerCase() !== 'dockage') {
         return send(400, { error: 'Image téléchargée refusée : étiquette org.opencontainers.image.title="dockage" absente' });
       }
       if (pulled.Id === meInfo.Image) {
