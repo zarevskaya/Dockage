@@ -58,7 +58,9 @@ Ouvrez `http://IP-du-serveur:3088`, saisissez le code d'installation et créez v
 
 ## Mettre à jour
 
-Dockage ne peut pas se remplacer lui-même pendant qu'il tourne. Depuis son dossier :
+Depuis l'interface : **Réglages › Dockage › Mettre à jour Dockage** (protégé par mot de passe et 2FA). Dockage télécharge la nouvelle image puis lance un conteneur éphémère qui le remplace avec **retour en arrière automatique** en cas d'échec.
+
+Ou à la main, depuis le dossier de Dockage :
 
 ```bash
 docker compose pull

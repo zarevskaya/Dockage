@@ -1,5 +1,6 @@
 'use strict';
 // Mises à jour : vérification, lancement unitaire ou groupé (multi-serveurs), auto nocturne, horaires, file de jobs et reprises.
+const crypto = require('node:crypto');
 const docker = require('../docker');
 const checks = require('../checks');
 const jobs = require('../jobs');
@@ -8,6 +9,8 @@ const interrupted = require('../interrupted');
 const core = require('../core');
 const { SELF_LABEL } = require('../updater');
 const { db, save, audit } = require('../store');
+const auth = require('../auth');
+const { limits } = require('./auth');
 const settings = require('../settings');
 const agents = require('../agents');
 const { nodeOf, fail, failNode, FANOUT_TIMEOUT_MS } = require('./containers');
@@ -193,5 +196,76 @@ module.exports = router => {
       }
       send(200, {});
     } catch (e) { send(e.status === 404 ? 404 : e.status === 409 ? 409 : 502, { error: e.message }); }
+  });
+
+  // Auto-mise à jour de Dockage lui-même via un conteneur helper éphémère (AutoRemove: true).
+  // Exige le mot de passe (+ code 2FA si activée), vérifie l'étiquette org.opencontainers.image.title="dockage",
+  // puis déclenche le remplacement avec rollback automatique en cas d'échec.
+  router.post('/api/self-update', async ctx => {
+    const { req, send, body } = ctx;
+    const { attempt, failed, succeeded } = limits(req, ctx);
+    if (!attempt()) return send(429, { error: 'Trop d’essais, réessayez dans 15 minutes' });
+    let ok;
+    try { ok = await auth.checkAdmin(db.admin.user, body.password); }
+    catch (e) { succeeded(); if (!e.busy) throw e; return send(503, { error: e.message }); }
+    if (!ok) { failed(); return send(403, { error: 'Mot de passe de Dockage incorrect' }); }
+    if (db.admin.totp && !auth.checkSecondFactor(body.code)) {
+      failed(); save();
+      return send(403, { error: 'Code de double authentification incorrect' });
+    }
+    succeeded();
+
+    try {
+      const me = (await docker.containers()).find(c => c.Labels?.[SELF_LABEL]);
+      if (!me) return send(409, { error: 'Conteneur Dockage introuvable (étiquette dockage.self absente)' });
+      const meInfo = await docker.inspect(me.Id);
+      const ref = String(meInfo.Config?.Image || '').trim();
+      if (!ref || ref.startsWith('sha256:')) {
+        return send(400, { error: 'Impossible de mettre à jour une image sans étiquette de registre' });
+      }
+      if (!ref.includes('/')) {
+        return send(400, { error: `L’image « ${ref} » est locale (sans registre). Utilisez docker compose build --pull.` });
+      }
+
+      await docker.pull(ref);
+      const pulled = await docker.inspectImage(ref);
+      if (pulled.Config?.Labels?.['org.opencontainers.image.title'] !== 'dockage') {
+        return send(400, { error: 'Image téléchargée refusée : étiquette org.opencontainers.image.title="dockage" absente' });
+      }
+      if (pulled.Id === meInfo.Image) {
+        return send(200, { upToDate: true, imageId: pulled.Id });
+      }
+
+      const sockMount = (meInfo.Mounts || []).find(m => m.Destination === '/var/run/docker.sock');
+      const hostSock = sockMount?.Source || '/var/run/docker.sock';
+      const helperName = `dockage-self-updater-${crypto.randomBytes(4).toString('hex')}`;
+      const helperBody = {
+        Image: pulled.Id,
+        Entrypoint: ['node', '/app/src/self-update.js'],
+        User: `${process.getuid()}:${process.getgid()}`,
+        Env: [
+          `TARGET_CONTAINER_ID=${meInfo.Id}`,
+          `TARGET_IMAGE_ID=${pulled.Id}`,
+          `TARGET_IMAGE_REF=${ref}`,
+        ],
+        Labels: { 'dockage.self.updater': 'true' },
+        HostConfig: {
+          AutoRemove: true,
+          ReadonlyRootfs: true,
+          CapDrop: ['ALL'],
+          SecurityOpt: ['no-new-privileges:true'],
+          Binds: [`${hostSock}:/var/run/docker.sock`],
+          Memory: 128 * 1024 * 1024,
+          PidsLimit: 64,
+        },
+      };
+      const created = await docker.create(helperName, helperBody);
+      await docker.start(created.Id);
+      audit(req, 'auto-mise à jour de Dockage lancée', `${meInfo.Image.slice(7, 19)} → ${pulled.Id.slice(7, 19)}`, 'ok');
+      send(200, { updating: true, from: meInfo.Image, to: pulled.Id });
+    } catch (e) {
+      audit(req, 'auto-mise à jour de Dockage échouée', e.message, 'err');
+      send(502, { error: e.message });
+    }
   });
 };

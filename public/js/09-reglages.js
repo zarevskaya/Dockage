@@ -277,26 +277,93 @@ function paintSchedule(sch) {
       : 'Valeurs de départ du fichier .env (CHECK_HOURS, AUTO_UPDATE_TIME, AUTO_UPDATE_DELAY). Seuls les conteneurs marqués « Auto » sur la page Mises à jour sont concernés.'));
 }
 
-/* Âge de l'image de Dockage (audit 2, point 3) : sans reconstruction, Node.js ne reçoit pas ses correctifs de sécurité. */
+/* Âge de l'image de Dockage et auto-mise à jour en 1 clic via un conteneur helper éphémère. */
+function openSelfUpdateModal() {
+  const errEl = h('p.error', { hidden: true });
+  const pwIn = h('input', { type: 'password', autocomplete: 'current-password', required: true, placeholder: 'Mot de passe de Dockage' });
+  const codeIn = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', placeholder: 'Code 2FA (ou code de secours)', required: true });
+  const codeField = state.me?.totp ? h('div.srvfield', h('label', 'Code de double authentification'), codeIn) : null;
+  const statusEl = h('p.muted', { hidden: true, style: 'font-size:13px' });
+  const waitReload = () => {
+    let tries = 0;
+    const tick = async () => {
+      tries++;
+      try {
+        const r = await fetch('/healthz', { cache: 'no-store' });
+        if (r.ok && tries >= 2) { location.reload(); return; }
+      } catch {}
+      if (tries < 60) setTimeout(tick, 2000);
+      else {
+        statusEl.textContent = 'Dockage met plus de temps que prévu à redémarrer. Rechargez la page manuellement dans un instant.';
+      }
+    };
+    setTimeout(tick, 3000);
+  };
+  const submit = async ev => {
+    ev.preventDefault();
+    errEl.hidden = true;
+    const btn = form.querySelector('button[type="submit"]');
+    await busy(btn, async () => {
+      try {
+        const body = { password: pwIn.value };
+        if (state.me?.totp) body.code = codeIn.value.trim();
+        const r = await api('POST', '/api/self-update', body);
+        if (r.upToDate) {
+          close();
+          toast('Dockage est déjà sur la dernière version disponible.', 'ok');
+          paintSelf();
+          return;
+        }
+        pwIn.disabled = true;
+        if (codeIn) codeIn.disabled = true;
+        btn.disabled = true;
+        statusEl.textContent = 'Mise à jour lancée : Dockage redémarre (retour en arrière automatique en cas d’échec)… Rechargement automatique dès qu’il répond.';
+        statusEl.hidden = false;
+        waitReload();
+      } catch (er) {
+        errEl.textContent = er.message;
+        errEl.hidden = false;
+      }
+    });
+  };
+  const form = h('form', { onsubmit: submit },
+    h('h3', 'Mettre à jour Dockage maintenant ?'),
+    h('p', 'Dockage télécharge la dernière image depuis le registre, puis lance un conteneur éphémère qui le remplace en toute sécurité (retour en arrière automatique en cas d’échec).'),
+    h('div.srvfield', h('label', 'Mot de passe de Dockage'), pwIn),
+    codeField,
+    statusEl,
+    errEl,
+    h('div.acts',
+      h('button.btn.ghost', { type: 'button', onclick: close }, 'Annuler'),
+      h('button.btn.primary', { type: 'submit' }, icon('update'), 'Télécharger et mettre à jour')));
+  const box = h('div.modal', form);
+  const close = () => box.remove();
+  box.addEventListener('click', e => { if (e.target === box && statusEl.hidden) close(); });
+  document.body.append(box);
+  pwIn.focus();
+}
+
 async function paintSelf() {
   const box = $('#selfinfo'); if (!box) return;
   let s; try { s = await api('GET', '/api/self'); } catch (e) { fill(box, h('p.error', e.message)); return; }
   const built = s.imageAge === null ? '' : s.imageAge === 0 ? 'image construite aujourd’hui' : `image construite il y a ${plural(s.imageAge, 'jour', 'jours')}`;
   // Même contrôle que le serveur : un chemin simple, sinon pas de « cd » (rien d'autre ne doit pouvoir être collé).
   const dir = typeof s.dir === 'string' && /^\/[A-Za-z0-9._\/-]{1,300}$/.test(s.dir) ? s.dir : null;
+  const selfBtn = h('button.btn.sm.primary', { type: 'button', onclick: openSelfUpdateModal }, icon('update'), 'Mettre à jour Dockage');
   const howTo = [
-    h('p', dir ? 'Sur le NAS, copiez-collez ces lignes :' : 'Sur le NAS, dans le dossier de Dockage (celui qui contient son docker-compose.yml et son .env), lancez :'),
-    h('pre', `${dir ? `cd ${dir}\n` : ''}docker compose build --pull\ndocker compose up -d`),
-    h('p.faint', { style: 'font-size:12.5px' }, 'Dockage ne peut pas se remplacer lui-même pendant qu’il tourne : c’est pour ça qu’il faut le faire à la main.'),
+    h('p', dir ? 'Ou à la main sur le NAS :' : 'Ou à la main sur le NAS, dans le dossier de Dockage :'),
+    h('pre', `${dir ? `cd ${dir}\n` : ''}docker compose pull\ndocker compose up -d`),
   ];
   fill(box,
     h('p', h('span.chip' + (s.old ? '.warn' : '.ok'), s.old ? 'À mettre à jour' : [icon('check'), 'À jour']), ' ',
       h('span.muted', { style: 'font-size:13px' }, [built, `Node.js ${s.node}`].filter(Boolean).join(' · '))),
     s.old
-      ? [h('p.error', 'Image de plus de 30 jours : reconstruisez Dockage pour recevoir les derniers correctifs de sécurité.'), howTo]
-      : [h('p.muted', s.imageAge === null ? 'Rien à faire pour l’instant. Pensez à reconstruire Dockage une fois par mois, pour les correctifs de sécurité.'
-          : 'Rien à faire. Au-delà de 30 jours, Dockage vous rappellera ici de le reconstruire (correctifs de sécurité).'),
-        h('details.howto', h('summary', 'Mettre à jour maintenant quand même'), howTo)]);
+      ? [h('p.error', 'Image de plus de 30 jours : mettez à jour Dockage pour recevoir les derniers correctifs de sécurité.'),
+          h('div.row', { style: 'margin:10px 0' }, selfBtn), howTo]
+      : [h('p.muted', s.imageAge === null ? 'Rien à faire pour l’instant. Vous pouvez vérifier et installer une nouvelle image en un clic ci-dessous.'
+          : 'Rien à faire. Au-delà de 30 jours, Dockage vous rappellera ici de le mettre à jour (correctifs de sécurité).'),
+        h('div.row', { style: 'margin:10px 0' }, selfBtn),
+        h('details.howto', h('summary', 'Mettre à jour à la main (ligne de commande)'), howTo)]);
 }
 
 /* ---------- Double authentification (point 8 de l'audit) ---------- */
