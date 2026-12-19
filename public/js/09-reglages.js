@@ -431,6 +431,10 @@ function openSelfUpdateModal() {
         pwIn.disabled = true;
         codeIn.disabled = true;
         submitBtn.disabled = true;
+        // Coupe le polling en arrière-plan pendant le redémarrage pour éviter les 401 parasites avant location.reload().
+        pollActive = false;
+        for (const s of S.timers) { if (typeof s === 'function') s(); else clearInterval(s); }
+        S.timers = [];
         setStep(55, 'Image prête : remplacement du conteneur par le helper éphémère…');
         waitReload();
       } catch (er) {

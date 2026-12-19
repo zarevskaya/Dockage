@@ -33,8 +33,11 @@ function riskModal() {
   document.body.append(m);
 }
 
+let authSeq = 0;
 async function showAuth() {
+  const seq = ++authSeq;
   stopApp();
+  clear($('#app'));
   if (UI.screen !== 'login') { UI.screen = 'login'; applyUi(UI.now); loadUi(); }   // animation et halos de la connexion
   if (unsafeHttp() && !httpRiskAccepted()) {
     const go = h('button.btn.lg.block', { onclick: () => { try { localStorage.setItem(HTTP_RISK_KEY, String(Date.now())); } catch {} showAuth(); } },
@@ -45,6 +48,7 @@ async function showAuth() {
   }
   let st = { setup: false };
   try { st = await (await fetch('/api/status')).json(); } catch {}
+  if (seq !== authSeq) return;
   const app = clear($('#app'));
   const err = h('p.error');
   const field = (label, input) => h('div.field', h('label', { for: input.id }, label), input);
