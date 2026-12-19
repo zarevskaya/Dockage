@@ -118,8 +118,12 @@ async function openDrawer(id, tab = 'apercu', nodeId = null) {
       fill(box, 
         h('div.banner.glass', h('div.glow', icon(chk?.state === 'update' ? 'sparkles' : chk?.state === 'uptodate' ? 'check' : 'box')),
           h('div', { style: 'flex:1' }, h('h3', title), h('p', text), chk?.at ? h('p.faint', { style: 'font-size:12px;margin-top:4px' }, `Vérifié ${ago(chk.at)}`) : null)),
-        x.self ? h('div.card.glass', h('h3', icon('alert'), isLocalNode ? 'C’est Dockage lui-même' : 'C’est l’agent Dockage'),
-          h('p', isLocalNode ? 'Dockage ne peut pas se remplacer pendant qu’il tourne. Pour le mettre à jour, voir Réglages › Mettre à jour Dockage.' : 'L’agent distant ne peut pas se remplacer lui-même pendant qu’il tourne. Mettez-le à jour via docker compose sur ce serveur.'))
+        x.self ? h('div.card.glass', h('h3', icon(isLocalNode && chk?.state === 'update' ? 'sparkles' : 'alert'), isLocalNode ? 'C’est Dockage lui-même' : 'C’est l’agent Dockage'),
+          h('p', isLocalNode
+            ? 'Dockage se met à jour en 1 clic via un conteneur helper éphémère (protégé par mot de passe + 2FA, avec retour en arrière automatique en cas d’échec).'
+            : 'Pour mettre à jour cet agent distant, utilisez le bouton sur sa carte dans Serveurs ou Mises à jour.'),
+          isLocalNode ? h('div.row', { style: 'margin-top:12px' },
+            h('button.btn.sm.primary', { type: 'button', onclick: () => openSelfUpdateModal() }, icon('update'), chk?.state === 'update' ? 'Mettre à jour Dockage maintenant' : 'Vérifier et mettre à jour Dockage')) : null)
           : detail?.blocker ? h('div.card.glass', h('h3', icon('alert'), 'Mise à jour impossible'), h('p', detail.blocker))
           : isRo ? h('div.card.glass', h('h3', icon('lock'), 'Serveur en lecture seule'), h('p', 'Les mises à jour sont désactivées sur ce serveur.'))
           : h('div.row', { style: 'margin-bottom:18px;flex-wrap:wrap' }, active ? h('div.upprog-inline',

@@ -258,12 +258,17 @@ module.exports = router => {
     } catch (e) { send(502, { error: e.message }); }
   });
 
-  /* Dockage lui-même (audit 2, point 3) : version de Node.js et âge de son image (correctifs de sécurité). */
+  /* Dockage lui-même (audit 2, point 3) : version de Node.js, âge de son image et mise à jour disponible sur le registre. */
   router.get('/api/self', async ({ send }) => {
-    let imageAge = null, dir = null;
+    let imageAge = null, dir = null, updateAvailable = false, checkedAt = 0;
     try {
       const me = (await docker.containers()).find(c => c.Labels?.[SELF_LABEL]);
       if (me) {
+        const chk = db.checks?.[core.nameOf(me)];
+        if (chk) {
+          updateAvailable = chk.state === 'update';
+          checkedAt = chk.at || 0;
+        }
         const wd = me.Labels['com.docker.compose.project.working_dir'];
         if (typeof wd === 'string' && /^\/[A-Za-z0-9._\/-]{1,300}$/.test(wd)) dir = wd;
         const img = await docker.inspectImage((await docker.inspect(me.Id)).Image);
@@ -271,7 +276,7 @@ module.exports = router => {
         if (Number.isFinite(t)) imageAge = Math.max(0, Math.floor((Date.now() - t) / 86400e3));
       }
     } catch {}
-    send(200, { node: process.version, imageAge, old: imageAge !== null && imageAge > 30, dir });
+    send(200, { node: process.version, imageAge, old: imageAge !== null && imageAge > 30, dir, updateAvailable, checkedAt });
   });
 
   router.get(new RegExp(`^/api/containers/${ID}$`), async ({ send, params: [id], q }) => {

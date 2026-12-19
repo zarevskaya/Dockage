@@ -233,8 +233,10 @@ function cveChip(c) {
 function statusChips(c, compact = false) {
   const out = [];
   const st = c.check?.state;
-  if (c.self) out.push(h('span.chip', 'Dockage'));
-  else if (st === 'update') out.push(h('span.chip.update', icon('up'), 'Mise à jour'));
+  if (c.self) {
+    out.push(h('span.chip', 'Dockage'));
+    if (st === 'update' && (c.nodeId || S.node || 'local') === 'local') out.push(h('span.chip.update', icon('up'), 'Mise à jour'));
+  } else if (st === 'update') out.push(h('span.chip.update', icon('up'), 'Mise à jour'));
   else if (st === 'local' && !compact) out.push(h('span.chip', { title: 'Image construite sur le NAS : rien à télécharger' }, 'Image locale'));
   else if (st === 'error' && !compact) out.push(h('span.chip.warn', { title: c.check.error }, 'Version inconnue'));
   const cv = cveChip(c);
@@ -265,6 +267,7 @@ function containerActions(c) {
   } }, icon(ic));
   return [
     !ro && c.check?.state === 'update' && !c.self ? h('button.ib.go', { title: 'Mettre à jour', 'aria-label': 'Mettre à jour', onclick: e => { e.stopPropagation(); askUpdate(c.name, null, cNode); } }, icon('up')) : null,
+    !ro && c.check?.state === 'update' && c.self && cNode === 'local' ? h('button.ib.go', { title: 'Mettre à jour Dockage', 'aria-label': 'Mettre à jour Dockage', onclick: e => { e.stopPropagation(); openSelfUpdateModal(); } }, icon('up')) : null,
     running ? act('restart', 'Redémarrer', 'restart') : null,
     running ? (c.self ? null : act('stop', 'Arrêter', 'stop', '.halt')) : act('play', 'Démarrer', 'start', '.go'),
     h('button.ib', { title: 'Journaux', 'aria-label': 'Journaux', onclick: e => { e.stopPropagation(); openDrawer(c.id, 'logs', cNode); } }, icon('logs')),
@@ -344,7 +347,7 @@ function containerTable(list) {
   }));
   const rows = sortList(list).map(c => {
     const last = lastStat(c), running = c.state === 'running';
-    const [ucls, ulabel] = c.self ? ['', 'Dockage'] : UPD[c.check?.state] || ['', '—'];
+    const [ucls, ulabel] = c.self ? (c.check?.state === 'update' && (c.nodeId || S.node || 'local') === 'local' ? ['.update', 'Disponible'] : ['', 'Dockage']) : UPD[c.check?.state] || ['', '—'];
     const open = () => openDrawer(c.id, 'apercu', c.nodeId);
     return h('div.trow', { onclick: open, ...kbActivate(open) },
       h('div.c-dot', dotOf(c)),
@@ -424,7 +427,7 @@ function filtered() {
   let list = S.overview.containers.filter(c => !q || c.name.toLowerCase().includes(q) || c.image.toLowerCase().includes(q) || (c.project || '').toLowerCase().includes(q) || (c.nodeName || '').toLowerCase().includes(q));
   if (C.filter === 'running') list = list.filter(c => c.state === 'running');
   if (C.filter === 'stopped') list = list.filter(c => c.state !== 'running');
-  if (C.filter === 'update') list = list.filter(c => c.check?.state === 'update' && !c.self);
+  if (C.filter === 'update') list = list.filter(c => c.check?.state === 'update' && (!c.self || (c.nodeId || S.node || 'local') === 'local'));
   return list;
 }
 

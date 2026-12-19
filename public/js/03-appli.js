@@ -23,7 +23,8 @@ function startPage() {
   try { const v = localStorage.getItem('dockage.startPage'); if (START_PAGES.includes(v)) return v; } catch {}
   return 'conteneurs';
 }
-const updatesCount = () => (S.overview?.containers || []).filter(c => c.check?.state === 'update' && !c.self).length;
+const isLocalSelf = c => !!(c?.self && (c.nodeId || S.node || 'local') === 'local');
+const updatesCount = () => (S.overview?.containers || []).filter(c => c.check?.state === 'update' && (!c.self || isLocalSelf(c))).length;
 const runningJobs = () => S.jobs.filter(j => j.state === 'queued' || j.state === 'running');
 
 const REQ_SEQ = { overview: 0, stats: 0, jobs: 0, agents: 0 };

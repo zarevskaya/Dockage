@@ -427,9 +427,15 @@ async function paintSelf() {
     h('pre', `${dir ? `cd ${dir}\n` : ''}docker compose pull\ndocker compose up -d`),
   ];
   fill(box,
-    h('p', h('span.chip' + (s.old ? '.warn' : '.ok'), s.old ? 'À mettre à jour' : [icon('check'), 'À jour']), ' ',
+    h('p', s.updateAvailable
+      ? h('span.chip.update', icon('up'), 'Nouvelle version disponible')
+      : h('span.chip' + (s.old ? '.warn' : '.ok'), s.old ? 'À mettre à jour' : [icon('check'), 'À jour']), ' ',
       h('span.muted', { style: 'font-size:13px' }, [built, `Node.js ${s.node}`].filter(Boolean).join(' · '))),
-    s.old
+    s.updateAvailable
+      ? [h('p', 'Une nouvelle image de Dockage a été publiée sur le registre. Lancez la mise à jour en 1 clic (avec retour en arrière automatique en cas d’échec).'),
+          h('div.row', { style: 'margin:10px 0' }, selfBtn),
+          h('details.howto', h('summary', 'Mettre à jour à la main (ligne de commande)'), howTo)]
+      : s.old
       ? [h('p.error', 'Image de plus de 30 jours : mettez à jour Dockage pour recevoir les derniers correctifs de sécurité.'),
           h('div.row', { style: 'margin:10px 0' }, selfBtn), howTo]
       : [h('p.muted', s.imageAge === null ? 'Rien à faire pour l’instant. Vous pouvez vérifier et installer une nouvelle image en un clic ci-dessous.'
