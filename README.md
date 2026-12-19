@@ -6,7 +6,7 @@
 Compatible docker compose, OpenMediaVault, Cosmos, <code>docker run</code> et multi-serveurs.</p>
 
 <p align="center">
-  <a href="https://github.com/zarevskaya/Dockage/releases"><img src="https://img.shields.io/badge/version-0.1.0-blue" alt="Version 0.1.0"></a>
+  <a href="https://github.com/zarevskaya/Dockage/releases"><img src="https://img.shields.io/badge/version-0.2.0-blue" alt="Version 0.2.0"></a>
   <img src="https://img.shields.io/badge/Docker-Compose-2496ED" alt="Docker Compose">
   <img src="https://img.shields.io/badge/Node.js-%E2%89%A522-339933" alt="Node.js >= 22">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-lightgrey" alt="Licence MIT"></a>
