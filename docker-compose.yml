@@ -3,8 +3,9 @@ name: dockage
 
 services:
   dockage:
-    build: .
-    image: dockage
+    image: ghcr.io/zarevskaya/dockage:latest
+    # Pour construire l'image localement : décommentez la ligne suivante
+    # build: .
     container_name: ${CONTAINER_NAME:-dockage}
     restart: unless-stopped
     init: true

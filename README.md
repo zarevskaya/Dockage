@@ -24,18 +24,19 @@ Compatible docker compose, OpenMediaVault, Cosmos, <code>docker run</code> et mu
 
 ## Installation
 
-Prérequis : **Git**, **Docker** et **Docker Compose**.
+Prérequis : **Docker** et **Docker Compose** (images multi-arch `linux/amd64` & `linux/arm64` publiées sur GHCR).
 
 ```bash
-git clone https://github.com/zarevskaya/Dockage.git && cd Dockage
+mkdir -p dockage && cd dockage
+curl -fsSLO https://raw.githubusercontent.com/zarevskaya/Dockage/main/docker-compose.yml
+curl -fsSLO https://raw.githubusercontent.com/zarevskaya/Dockage/main/.env.example
 cp -n .env.example .env && chmod 600 .env
 grep -q '^SECRET_KEY=' .env || echo "SECRET_KEY=$(openssl rand -hex 32)" >> .env
-docker compose build --pull
 docker compose up -d
 docker logs dockage    # affiche le code d'installation
 ```
 
-> Vous préférez une archive ? Téléchargez-la sur [Releases](https://github.com/zarevskaya/Dockage/releases), extrayez-la (`tar -xzf dockage-0.1.0.tar.gz && cd dockage`), puis lancez les mêmes commandes.
+> Vous préférez construire l'image localement ? `git clone https://github.com/zarevskaya/Dockage.git && cd Dockage`, décommentez `build: .` dans `docker-compose.yml`, puis `docker compose up -d --build`. (Archives aussi disponibles sur [Releases](https://github.com/zarevskaya/Dockage/releases).)
 
 Ouvrez `http://IP-du-serveur:3088`, saisissez le code d'installation et créez votre compte.
 
@@ -60,14 +61,11 @@ Ouvrez `http://IP-du-serveur:3088`, saisissez le code d'installation et créez v
 Dockage ne peut pas se remplacer lui-même pendant qu'il tourne. Depuis son dossier :
 
 ```bash
-git pull
-docker compose build --pull
+docker compose pull
 docker compose up -d
 ```
 
-Ni `.env` ni `data/` ne sont suivis par Git : vos réglages et sauvegardes sont conservés. Pensez à reconstruire au moins une fois par mois pour les correctifs Node.js.
-
-*(Installé via archive ? Remplacez `git pull` par `tar -xzf ../dockage-X.Y.Z.tar.gz --strip-components=1` depuis [Releases](https://github.com/zarevskaya/Dockage/releases).)*
+Vos réglages (`.env`) et sauvegardes (`data/`) sont conservés.
 
 ---
 
