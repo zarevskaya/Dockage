@@ -122,6 +122,7 @@ Après le 1er démarrage, l'identité Ed25519 est sauvée dans `./agent-data/` :
 - **Téléphone perdu sans code de secours** : `docker exec dockage touch data/sans-2fa`, puis reconnectez-vous avec votre mot de passe pour désactiver la 2FA.
 - **Sauvegardes automatiques** : Dockage sauvegarde `data/db.json` et son journal dans `data/sauvegardes/` (7 dernières versions conservées).
 - **Non mis à jour automatiquement** : images `build:`, images figées (`@sha256:…`), images privées et Dockage lui-même (mise à jour en 1 clic dans **Réglages › Dockage**).
+- **Analyse CVE (Trivy) en timeout DNS (`lookup … i/o timeout`)** : si le serveur héberge son propre DNS local (AdGuard Home, Pi-hole…) ou filtre `docker0` (`172.17.0.0/16`), le conteneur éphémère Trivy peut ne pas joindre le DNS de l'hôte. Ajoutez `"dns": ["1.1.1.1", "9.9.9.9"]` (ou `["IP-DNS-local", "1.1.1.1"]`) dans `/etc/docker/daemon.json` puis `systemctl restart docker`. Avec AdGuard Home, autorisez `172.16.0.0/12` dans *Paramètres DNS › Contrôle d'accès* (écoute `0.0.0.0` / `network_mode: host`). Évitez aussi `docker volume prune` qui supprime le cache `dockage-trivy-cache` entre deux analyses.
 
 </details>
 
