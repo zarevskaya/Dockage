@@ -135,6 +135,14 @@ function paintStacksList() {
   fill(box, h('div.stack-grid', cards));
 }
 
+const STACK_EDITOR_BGS = [
+  ['neutre', 'Fond neutre'],
+  ['guides', 'Guides (2 esp.)'],
+  ['quadrillage', 'Quadrillage'],
+  ['points', 'Points'],
+  ['lignes', 'Lignes'],
+];
+
 async function renderStackDetail(page, project) {
   const wrap = h('div.page.sed-page', h('div.skel', { style: 'height:220px' }));
   page.append(wrap);
@@ -146,6 +154,12 @@ async function renderStackDetail(page, project) {
   let activeView = 'editor'; // 'editor' | 'logs' | 'services'
   let activeFileTab = 'compose';
   let hideSecrets = true;
+  let editorBg = (() => {
+    try {
+      const v = localStorage.getItem('dockage.stackEditorBg');
+      return STACK_EDITOR_BGS.some(([k]) => k === v) ? v : 'neutre';
+    } catch { return 'neutre'; }
+  })();
   let sidebarOpen = (() => {
     try { const v = localStorage.getItem('dockage.stackSidebar'); return v === null ? true : v === '1'; } catch { return true; }
   })();
@@ -449,6 +463,16 @@ async function renderStackDetail(page, project) {
               mountEditor();
             },
           }, icon('lock'), hideSecrets ? 'Afficher les secrets' : 'Masquer les secrets') : null,
+          activeView === 'editor' && fileDefs.length ? h('select.input.sed-bg-sel', {
+            title: 'Fond de l’éditeur',
+            'aria-label': 'Fond de l’éditeur',
+            onchange: e => {
+              editorBg = e.target.value;
+              try { localStorage.setItem('dockage.stackEditorBg', editorBg); } catch {}
+              const host = bodyPane.querySelector('.sed-cm-host');
+              if (host) host.dataset.editorBg = editorBg;
+            },
+          }, STACK_EDITOR_BGS.map(([k, lbl]) => h('option', { value: k, selected: k === editorBg }, lbl))) : null,
           h('button.btn.sm.ghost.sed-side-toggle', {
             type: 'button',
             title: sidebarOpen ? 'Masquer les services' : 'Afficher les services',
@@ -480,7 +504,8 @@ async function renderStackDetail(page, project) {
       const textToShow = isMasked ? maskSensitiveEnvText(drafts[cur.key]) : drafts[cur.key];
       const ro = !cur.writable || s.readOnly || isMasked;
 
-      const editorHost = bodyPane.querySelector('.sed-cm-host') || h('div.sed-cm-host');
+      const editorHost = bodyPane.querySelector('.sed-cm-host') || h('div.sed-cm-host', { 'data-editor-bg': editorBg });
+      editorHost.dataset.editorBg = editorBg;
       if (!editorHost.isConnected) {
         fill(bodyPane, errBanner, editorHost);
       }
