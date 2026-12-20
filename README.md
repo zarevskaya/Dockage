@@ -136,7 +136,7 @@ Si le serveur héberge son propre DNS local (AdGuard Home, Pi-hole…) ou si un 
 
 - **Côté AdGuard Home** — Dans *Paramètres DNS › Contrôle d'accès*, ajoutez `172.16.0.0/12` aux clients autorisés, et vérifiez qu'AdGuard écoute sur `0.0.0.0` (ou en `network_mode: host` s'il tourne dans Docker).
 
-- **Nettoyage Docker** — Évitez `docker volume prune` / `docker system prune --volumes` : le conteneur Trivy étant éphémère, Docker supprime sinon le volume de cache `dockage-trivy-cache` et force un re-téléchargement complet de la base CVE au scan suivant.
+- **Nettoyage Docker (`prune`)** — Vous pouvez lancer `docker system prune` sans souci : si l'image `aquasec/trivy` ou le volume `dockage-trivy-cache` sont nettoyés, Dockage les re-télécharge automatiquement à l'analyse suivante (elle sera simplement un peu plus longue le temps de récupérer la base CVE).
 
 ### Compte, sauvegardes & mises à jour
 
