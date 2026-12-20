@@ -126,15 +126,9 @@ Après le 1er démarrage, l'identité Ed25519 est sauvée dans `./agent-data/` :
 
 Si le serveur héberge son propre DNS local (AdGuard Home, Pi-hole…) ou si un pare-feu bloque le réseau `docker0` (`172.17.0.0/16`), le conteneur éphémère Trivy peut ne pas atteindre le DNS de l'hôte.
 
-- **Côté Docker** — Ajoutez un DNS de secours dans `/etc/docker/daemon.json` puis redémarrez Docker (`systemctl restart docker`) :
-  ```json
-  {
-    "dns": ["192.168.1.10", "1.1.1.1"]
-  }
-  ```
-  *(Remplacez `192.168.1.10` par l'IP de votre DNS local, ou utilisez `["1.1.1.1", "9.9.9.9"]`.)*
-
 - **Côté AdGuard Home** — Dans *Paramètres DNS › Contrôle d'accès*, ajoutez `172.16.0.0/12` aux clients autorisés, et vérifiez qu'AdGuard écoute sur `0.0.0.0` (ou en `network_mode: host` s'il tourne dans Docker).
+
+- **Côté pare-feu (UFW)** — Autorisez les réseaux Docker à interroger le port 53 de l'hôte (`sudo ufw allow from 172.16.0.0/12 to any port 53`).
 
 - **Nettoyage Docker (`prune`)** — Vous pouvez lancer `docker system prune` sans souci : si l'image `aquasec/trivy` ou le volume `dockage-trivy-cache` sont nettoyés, Dockage les re-télécharge automatiquement à l'analyse suivante (elle sera simplement un peu plus longue le temps de récupérer la base CVE).
 
