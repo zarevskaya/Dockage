@@ -127,6 +127,7 @@ async function fetchLocalOverview() {
     containers,
     lastCheck: st.lastRun || 0,
     checking: !!st.running,
+    checkProgress: st.progress || null,
     interrupted: interrupted.list(list),
   };
 }

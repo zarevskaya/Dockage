@@ -171,15 +171,18 @@ async function checkOne(info, cache = new Map(), { missingMsg = 'image introuvab
 
 function createCheckRunner({ getChecks, setCheck, deleteCheck, onDone, selfLabels = [SELF_LABEL], missingMsg }) {
   let running = null;
+  let state = { done: 0, total: 0, current: '' };
   function checkAll() {
     running ??= (async () => {
       try {
         const list = await docker.containers();
+        state = { done: 0, total: list.length, current: '' };
         const cache = new Map(), seen = new Set();
         const queue = [...list];
         await Promise.all(Array.from({ length: 4 }, async () => {
           for (let c; (c = queue.shift());) {
             const name = nameOf(c);
+            state.current = name;
             seen.add(name);
             const isSelf = isSelfLabels(c.Labels, selfLabels);
             try {
@@ -194,17 +197,23 @@ function createCheckRunner({ getChecks, setCheck, deleteCheck, onDone, selfLabel
               setCheck(name, r);
             } catch (e) {
               setCheck(name, { state: 'error', error: e.message, at: Date.now(), ...(isSelf ? { self: true } : {}) });
+            } finally {
+              state.done++;
             }
           }
         }));
         for (const n of Object.keys(getChecks())) if (!seen.has(n)) deleteCheck(n);
         const ts = Date.now();
         return onDone ? onDone(ts) : getChecks();
-      } finally { running = null; }
+      } finally { running = null; state = { done: 0, total: 0, current: '' }; }
     })();
     return running;
   }
-  return { checkAll, isRunning: () => !!running };
+  return {
+    checkAll,
+    isRunning: () => !!running,
+    progress: () => (running ? { ...state } : null),
+  };
 }
 
 // Suit l'avancement du téléchargement + extraction par couche Docker et renvoie un pourcentage continu (8 → 68 %).

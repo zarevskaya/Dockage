@@ -25,6 +25,7 @@ function renderContainers() {
   page.append(h('div.page',
     pageHead('Conteneurs', h('span#lastcheck'), checkBtn),
     h('div#ctabs'),
+    h('div#checkbar'),
     h('div#proxywarn'),
     h('div#interrupted'),
     h('div.tiles#tiles'),
@@ -57,12 +58,57 @@ function setView(v) {
   updateContainers(true);
 }
 
+function buildCheckProgressBar(o, isAll = false) {
+  if (!o?.checking) return null;
+  const cp = o.checkProgress;
+  if (cp && cp.total > 0) {
+    const done = Math.min(cp.total, cp.done || 0);
+    const pctVal = Math.max(4, Math.round((done / cp.total) * 100));
+    const curLabel = cp.current ? ` · ${cp.current}` : '';
+    return h('div.upcheck-bar.glass',
+      h('div.upprog-head',
+        h('span.upcheck-title', icon('update'), h('b', `Recherche des mises à jour…${curLabel}`)),
+        h('span.upprog-pct', `${done}/${cp.total} · ${pctVal} %`)),
+      progressBar(pctVal, 'lg'));
+  }
+  if (isAll) {
+    const onlineNodes = (o.nodes || []).filter(n => n.online);
+    const activeChecking = onlineNodes.filter(n => n.checking);
+    const doneNodes = onlineNodes.filter(n => !n.checking);
+    const hasGranular = activeChecking.length > 0 && doneNodes.length > 0 && onlineNodes.length > 1;
+    const pctVal = hasGranular ? Math.round((doneNodes.length / onlineNodes.length) * 100) : 32;
+    return h('div.upcheck-bar.glass',
+      h('div.upprog-head',
+        h('span.upcheck-title', icon('update'), h('b', activeChecking.length ? `Recherche en cours sur ${plural(activeChecking.length, 'serveur', 'serveurs')}…` : 'Recherche des mises à jour en cours sur les serveurs…')),
+        hasGranular ? h('span.upprog-pct', `${doneNodes.length}/${onlineNodes.length} · ${pctVal} %`) : h('span.faint', { style: 'font-size:12px' }, 'Interrogation des registres…')),
+      progressBar(pctVal, hasGranular ? 'lg' : 'lg indeterminate'),
+      onlineNodes.length > 1 ? h('div.upcheck-nodes', onlineNodes.map(n =>
+        h('span.chip' + (n.checking ? '.update' : '.ok'),
+          n.checking ? icon('update') : icon('check'),
+          n.name))) : null);
+  }
+  return h('div.upcheck-bar.glass',
+    h('div.upprog-head',
+      h('span.upcheck-title', icon('update'), h('b', 'Recherche des mises à jour en cours…')),
+      h('span.faint', { style: 'font-size:12px' }, 'Interrogation des registres…')),
+    progressBar(32, 'lg indeterminate'));
+}
+
+function paintCheckBar() {
+  const box = $('#checkbar'); if (!box) return;
+  const bar = buildCheckProgressBar(S.overview, S.node === 'all');
+  if (bar) fill(box, bar);
+  else clear(box);
+}
+
 async function checkNow(btn) {
   await busy(btn, async () => {
     if (S.overview) {
       S.overview.checking = true;
+      paintCheckBar();
       if (S.page === 'mises-a-jour' && typeof updateUpdates === 'function') updateUpdates();
     }
+    const poll = setInterval(() => { refreshOverview(true); }, 700);
     try {
       const r = await api('POST', '/api/updates/check', {});
       await refreshOverview();
@@ -75,9 +121,14 @@ async function checkNow(btn) {
     } catch (e) {
       if (S.overview) {
         S.overview.checking = false;
+        S.overview.checkProgress = null;
+        paintCheckBar();
         if (S.page === 'mises-a-jour' && typeof updateUpdates === 'function') updateUpdates();
       }
       toast(e.message, 'err');
+    } finally {
+      clearInterval(poll);
+      paintCheckBar();
     }
   });
 }
@@ -515,6 +566,7 @@ function updateContainers(animate = false) {
   fill(tilesBox, ...tiles());
   paintCores();
   paintDisks();
+  paintCheckBar();
   paintInterrupted();
   paintProxyWarn();
   const lc = $('#lastcheck');

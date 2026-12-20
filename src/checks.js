@@ -94,5 +94,5 @@ module.exports = {
   markUpdated,
   notifyAvailable,
   clearNodeNotifications,
-  status: () => ({ checks: db.checks, lastRun, running: runner.isRunning() }),
+  status: () => ({ checks: db.checks, lastRun, running: runner.isRunning(), progress: runner.progress() }),
 };
