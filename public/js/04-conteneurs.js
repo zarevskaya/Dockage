@@ -398,7 +398,16 @@ function containerTable(list) {
     return h('div.trow', { onclick: open, ...kbActivate(open) },
       h('div.c-dot', dotOf(c)),
       h('div.c-name', h('b.tname', c.name), S.node === 'all' && c.nodeName ? h('span.chip.srvtag', c.nodeName) : null, c.auto ? h('span.chip.auto', 'Auto') : null),
-      h('div.c-proj', c.project ? h('button.tag.tag-link', { type: 'button', title: `Ouvrir la stack ${c.project}`, onclick: e => { e.stopPropagation(); if (c.nodeId && c.nodeId !== S.node) selectNode(c.nodeId); location.hash = `#/stacks/${encodeURIComponent(c.project)}`; } }, c.project) : h('span.faint', '—')),
+      h('div.c-proj', c.project ? h('button.tag.tag-link', { type: 'button', title: `Ouvrir la stack ${c.project}`, onclick: e => {
+        e.stopPropagation();
+        if (c.nodeId && c.nodeId !== S.node) {
+          S.node = c.nodeId;
+          try { sessionStorage.setItem('dockage.node', c.nodeId); } catch {}
+          S.overview = null; S.stats = {}; S.jobs = [];
+          refreshOverview();
+        }
+        location.hash = `#/stacks/${encodeURIComponent(c.project)}`;
+      } }, c.project) : h('span.faint', '—')),
       h('div.c-img.mono', { title: c.image }, c.image),
       h('div.c-num', running ? pctCpu(last?.cpu, c.nodeCpus) : h('span.faint', '—')),
       h('div.c-num', running ? bytes(last?.mem) : h('span.faint', '—')),

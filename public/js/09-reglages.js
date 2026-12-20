@@ -53,6 +53,7 @@ function settingsAccount(body) {
 // Page d'accueil ouverte après connexion (enregistrée dans db.json : suit sur tous les appareils).
 const START_PAGE_OPTS = [
   ['conteneurs', 'Conteneurs', 'Vue d’ensemble des conteneurs, CPU, mémoire et disques.'],
+  ['stacks', 'Stacks', 'Gestion des stacks Docker Compose, éditeur YAML et .env.'],
   ['mises-a-jour', 'Mises à jour', 'Nouvelles versions disponibles et mises à jour automatiques.'],
   ['securite', 'Sécurité', 'Jauge de gravité globale et failles CVE des images.'],
   ['nettoyage', 'Nettoyage', 'Anciennes images inutilisées à supprimer.'],

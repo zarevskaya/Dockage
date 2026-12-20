@@ -100,12 +100,14 @@ function buildComposeSnippet({ url, token, readOnly, allowSelfUpdate = false }) 
     `      ALLOW_SELF_UPDATE: "${allowSelfUpdate && !readOnly ? 'true' : 'false'}"`,
     ...(isHttp ? ['      ALLOW_INSECURE_WS: "true"   # LAN HTTP uniquement — passez en HTTPS dès que possible'] : []),
     `      TZ: "${tz}"`,
+    '      # STACKS_DIRS: "/opt/stacks"   # optionnel : dossiers de stacks Compose à gérer',
     '    labels:',
     '      dockage.agent: "true"',
     '    volumes:',
     '      - ./agent-data:/app/data',
     '      - /var/run/docker.sock:/var/run/docker.sock',
     `      - ${disksPath}:/host/srv:ro,rslave`,
+    '      # - /opt/stacks:/opt/stacks:rw   # optionnel : même chemin absolu que STACKS_DIRS (1:1)',
     '    read_only: true',
     '    tmpfs:',
     '      - /tmp:size=8m,mode=1777,noexec,nosuid,nodev',
@@ -113,8 +115,8 @@ function buildComposeSnippet({ url, token, readOnly, allowSelfUpdate = false }) 
     '    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID]',
     '    security_opt:',
     '      - no-new-privileges:true',
-    '    pids_limit: 64',
-    '    mem_limit: 128m',
+    '    pids_limit: 128',
+    '    mem_limit: 256m',
   ].join('\n');
 }
 

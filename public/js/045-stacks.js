@@ -107,7 +107,12 @@ function paintStacksList() {
     const [lbl, cls] = STACK_STATUS_FR[s.status] || [s.status, ''];
     const srvNode = s.nodeId || S.node || 'local';
     const open = () => {
-      if (S.node === 'all' && s.nodeId && s.nodeId !== 'all') selectNode(s.nodeId);
+      if (S.node === 'all' && s.nodeId && s.nodeId !== 'all') {
+        S.node = s.nodeId;
+        try { sessionStorage.setItem('dockage.node', s.nodeId); } catch {}
+        S.overview = null; S.stats = {}; S.jobs = [];
+        refreshOverview();
+      }
       location.hash = `#/stacks/${encodeURIComponent(s.project)}`;
     };
     const warnFlags = [
@@ -278,11 +283,22 @@ async function renderStackDetail(page, project) {
       for (const ef of s.files?.envs || []) {
         fileDefs.push({ key: ef.name, name: ef.name, mode: 'env', content: ef.content ?? '', writable: ef.writable });
       }
+      if (!fileDefs.some(f => f.name === '.env') && s.writable && !s.readOnly) {
+        fileDefs.push({ key: '.env', name: '.env', mode: 'env', content: '', writable: true, isNew: true });
+      }
       const drafts = Object.fromEntries(fileDefs.map(f => [f.key, f.content]));
       const errEl = h('p.error');
       const editorHost = h('div.editor-host');
       const fileTabsEl = h('div.row', { style: 'gap:6px;flex-wrap:wrap;margin-bottom:10px' });
+      let syncingEditor = false;
+      const flushActiveDraft = () => {
+        const cur = fileDefs.find(f => f.key === activeFileTab);
+        if (activeEditor && cur && !(cur.mode === 'env' && hideSecrets)) {
+          drafts[cur.key] = activeEditor.getValue();
+        }
+      };
       const secretToggle = h('button.btn.sm', { type: 'button', onclick: () => {
+        flushActiveDraft();
         hideSecrets = !hideSecrets;
         paintCurrent();
       } });
@@ -295,11 +311,11 @@ async function renderStackDetail(page, project) {
           fileDefs.map(f => h('button.btn.sm' + (f.key === cur.key ? '.primary' : '.ghost'), {
             type: 'button',
             onclick: () => {
-              if (activeEditor && !(cur.mode === 'env' && hideSecrets)) drafts[cur.key] = activeEditor.getValue();
+              flushActiveDraft();
               activeFileTab = f.key;
               paintCurrent();
             },
-          }, f.name)),
+          }, f.isNew && !drafts[f.key] ? '+ .env' : f.name)),
           h('span.spacer'),
           cur.mode === 'env' ? fill(secretToggle, icon('lock'), hideSecrets ? 'Afficher secrets' : 'Masquer secrets') : null);
 
@@ -317,32 +333,39 @@ async function renderStackDetail(page, project) {
               mode: cur.mode,
               readOnly: ro,
               onChange: val => {
-                if (activeFileTab === cur.key && !(cur.mode === 'env' && hideSecrets)) {
-                  drafts[cur.key] = val;
-                  if (cur.mode === 'yaml') {
-                    const v = window.DockageEditor.validateYaml(val);
-                    errEl.textContent = v.ok ? '' : v.error;
-                  }
+                if (syncingEditor) return;
+                const live = fileDefs.find(f => f.key === activeFileTab);
+                if (!live || (live.mode === 'env' && hideSecrets)) return;
+                drafts[live.key] = val;
+                if (live.mode === 'yaml') {
+                  const v = window.DockageEditor.validateYaml(val);
+                  errEl.textContent = v.ok ? '' : v.error;
                 }
               },
             });
           } else {
-            activeEditor.setMode(cur.mode);
-            activeEditor.setReadOnly(ro);
-            activeEditor.setValue(textToShow);
+            syncingEditor = true;
+            try {
+              activeEditor.setMode(cur.mode);
+              activeEditor.setReadOnly(ro);
+              activeEditor.setValue(textToShow);
+            } finally {
+              syncingEditor = false;
+            }
           }
         }).catch(e => { errEl.textContent = e.message; });
       };
 
       const save = async deployAfter => {
-        const cur = fileDefs.find(f => f.key === activeFileTab);
-        if (activeEditor && cur && !(cur.mode === 'env' && hideSecrets)) drafts[cur.key] = activeEditor.getValue();
+        flushActiveDraft();
         const composeDef = fileDefs.find(f => f.key === 'compose');
         if (composeDef && window.DockageEditor) {
           const v = window.DockageEditor.validateYaml(drafts.compose);
           if (!v.ok) { errEl.textContent = v.error; toast(v.error, 'err'); return; }
         }
-        const envsPayload = fileDefs.filter(f => f.mode === 'env').map(f => ({ name: f.name, content: drafts[f.key] }));
+        const envsPayload = fileDefs
+          .filter(f => f.mode === 'env' && (!f.isNew || drafts[f.key].length > 0))
+          .map(f => ({ name: f.name, content: drafts[f.key] }));
         try {
           stackData = await api('PUT', `/api/stacks/${encodeURIComponent(s.project)}/files`, {
             composeFile: composeDef?.name,
@@ -376,7 +399,7 @@ async function renderStackDetail(page, project) {
       tabsEl,
       contentEl);
     if (s.activeJob?.id && s.activeJob.state === 'running') pollJob(s.activeJob.id);
-    showTab(s.hasFile ? 'services' : 'services');
+    showTab('services');
   };
 
   load();
@@ -434,14 +457,14 @@ function confirmStackDown(project) {
     const vols = h('input', { type: 'checkbox', checked: false });
     const finish = val => { m.remove(); document.removeEventListener('keydown', key); resolve(val); };
     const key = e => { if (e.key === 'Escape') finish(null); };
-    const m = h('div.modal', { onclick: e => { if (e.target === m) finish(null); } },
-      h('div.dialog.glass', { role: 'dialog', 'aria-modal': 'true' },
+    const m = h('div.modal', { role: 'dialog', 'aria-modal': 'true', onclick: e => { if (e.target === m) finish(null); } },
+      h('div.box.glass', { style: 'width:min(480px,100%)' },
         h('h3', `Arrêter et retirer la stack « ${project} » ?`),
-        h('p', 'Les conteneurs et réseaux créés par ce fichier compose seront supprimés.'),
+        h('p', { style: 'margin-bottom:14px' }, 'Les conteneurs et réseaux créés par ce fichier compose seront supprimés.'),
         h('label.switch', { style: 'margin-bottom:10px' }, orphans, h('span.t'), 'Retirer les conteneurs orphelins (--remove-orphans)'),
-        h('label.switch', { style: 'margin-bottom:14px' }, vols, h('span.t'), h('span', 'Supprimer définitivement les volumes (-v) ', h('b.danger-txt', '(irréversible)'))),
-        h('div.row', { style: 'justify-content:flex-end' },
-          h('button.btn', { type: 'button', onclick: () => finish(null) }, 'Annuler'),
+        h('label.switch', { style: 'margin-bottom:6px' }, vols, h('span.t'), h('span', 'Supprimer définitivement les volumes (-v) ', h('b.danger-txt', '(irréversible)'))),
+        h('div.acts',
+          h('button.btn.ghost', { type: 'button', onclick: () => finish(null) }, 'Annuler'),
           h('button.btn.danger', { type: 'button', onclick: () => finish({ removeOrphans: orphans.checked, removeVolumes: vols.checked }) }, 'Down'))));
     document.addEventListener('keydown', key);
     document.body.append(m);
@@ -449,51 +472,87 @@ function confirmStackDown(project) {
 }
 
 async function openCreateStackModal() {
-  const dirs = LAST_STACKS.dirs || [];
-  if (!dirs.length) {
-    toast('Configurez d’abord STACKS_DIRS (dans Réglages › Mises à jour ou docker-compose.yml).', 'err', 7000);
-    return;
-  }
   const nameInp = h('input.input', { placeholder: 'ex: mon-service' });
-  const rootSel = h('select.input', {}, dirs.map(d => h('option', { value: d }, d)));
+  const rootSel = h('select.input');
   const nodeOptions = [
     { id: 'local', name: 'Local' },
     ...S.agents.filter(a => a.online && !a.readOnly).map(a => ({ id: a.id, name: a.name })),
   ];
-  const nodeSel = h('select.input', {}, nodeOptions.map(n => h('option', { value: n.id, selected: n.id === (S.node === 'all' ? 'local' : S.node) }, n.name)));
+  const initialNode = S.node !== 'all' && nodeOptions.some(n => n.id === S.node) ? S.node : 'local';
+  const nodeSel = h('select.input', { onchange: () => syncNodeDirs(nodeSel.value) },
+    nodeOptions.map(n => h('option', { value: n.id, selected: n.id === initialNode }, n.name)));
   const envInp = h('textarea.input.mono', { rows: 3, placeholder: 'TZ=Europe/Paris\n# Variables d’environnement optionnelles' });
   const editorHost = h('div.editor-host', { style: 'height:240px' });
   const errEl = h('p.error');
-  let ed = null;
+  const createBtn = h('button.btn', { type: 'button', onclick: () => submit(false) }, 'Créer');
+  const deployBtn = h('button.btn.primary', { type: 'button', onclick: () => submit(true) }, 'Créer & Déployer');
+  let ed = null, closed = false, dirSeq = 0;
+
+  async function syncNodeDirs(targetNode) {
+    const seq = ++dirSeq;
+    errEl.textContent = '';
+    createBtn.disabled = true;
+    deployBtn.disabled = true;
+    fill(rootSel, h('option', { value: '' }, 'Chargement…'));
+    try {
+      const data = (targetNode === S.node && S.node !== 'all' && Array.isArray(LAST_STACKS.dirs))
+        ? LAST_STACKS
+        : await api('GET', '/api/stacks', undefined, { node: targetNode });
+      if (closed || seq !== dirSeq) return;
+      const dirs = Array.isArray(data?.dirs) ? data.dirs : [];
+      if (!dirs.length) {
+        fill(rootSel, h('option', { value: '' }, 'Aucun STACKS_DIRS configuré'));
+        errEl.textContent = targetNode === 'local'
+          ? 'Aucun STACKS_DIRS configuré sur le serveur local (Réglages › Mises à jour ou .env).'
+          : 'Aucun STACKS_DIRS configuré sur cet agent distant (ajoutez STACKS_DIRS dans son docker-compose.yml).';
+        return;
+      }
+      fill(rootSel, dirs.map(d => h('option', { value: d }, d)));
+      createBtn.disabled = false;
+      deployBtn.disabled = false;
+    } catch (e) {
+      if (closed || seq !== dirSeq) return;
+      fill(rootSel, h('option', { value: '' }, 'Indisponible'));
+      errEl.textContent = e.message;
+    }
+  }
 
   const sample = `services:\n  app:\n    image: nginx:alpine\n    restart: unless-stopped\n    ports:\n      - "8080:80"\n`;
-  const close = () => { try { ed?.destroy(); } catch {} m.remove(); };
+  const close = () => { closed = true; document.removeEventListener('keydown', onEsc); try { ed?.destroy(); } catch {} m.remove(); };
+  const onEsc = e => { if (e.key === 'Escape') close(); };
   const submit = async deploy => {
     errEl.textContent = '';
+    if (!rootSel.value) { errEl.textContent = 'Choisissez un serveur disposant d’un dossier STACKS_DIRS.'; return; }
     const yamlText = ed ? ed.getValue() : sample;
     if (window.DockageEditor) {
       const v = window.DockageEditor.validateYaml(yamlText);
       if (!v.ok) { errEl.textContent = v.error; return; }
     }
     try {
+      const targetNode = nodeSel.value;
       const r = await api('POST', '/api/stacks', {
         name: nameInp.value.trim(),
         rootDir: rootSel.value,
         composeContent: yamlText,
         envContent: envInp.value,
         deploy,
-      }, { node: nodeSel.value });
+      }, { node: targetNode });
       toast(`Stack « ${r.stack.project} » créée`, 'ok');
       close();
-      selectNode(nodeSel.value);
+      if (S.node !== targetNode) {
+        S.node = targetNode;
+        try { sessionStorage.setItem('dockage.node', targetNode); } catch {}
+        S.overview = null; S.stats = {}; S.jobs = [];
+        refreshOverview();
+      }
       location.hash = `#/stacks/${encodeURIComponent(r.stack.project)}`;
     } catch (e) {
       errEl.textContent = e.message;
     }
   };
 
-  const m = h('div.modal', { onclick: e => { if (e.target === m) close(); } },
-    h('div.dialog.glass', { role: 'dialog', 'aria-modal': 'true', style: 'max-width:720px;width:95vw' },
+  const m = h('div.modal', { role: 'dialog', 'aria-modal': 'true', onclick: e => { if (e.target === m) close(); } },
+    h('div.box.glass', { style: 'width:min(720px,100%)' },
       h('h3', 'Nouvelle stack Compose'),
       h('div.row', { style: 'gap:10px;flex-wrap:wrap;margin-bottom:10px' },
         h('div.field', { style: 'flex:1;min-width:140px;margin:0' }, h('label', 'Serveur'), nodeSel),
@@ -502,15 +561,17 @@ async function openCreateStackModal() {
       h('div.field', h('label', 'compose.yaml'), editorHost),
       h('div.field', h('label', '.env (optionnel)'), envInp),
       errEl,
-      h('div.row', { style: 'justify-content:flex-end;gap:8px;margin-top:12px' },
-        h('button.btn', { type: 'button', onclick: close }, 'Annuler'),
-        h('button.btn', { type: 'button', onclick: () => submit(false) }, 'Créer'),
-        h('button.btn.primary', { type: 'button', onclick: () => submit(true) }, 'Créer & Déployer'))));
+      h('div.acts',
+        h('button.btn.ghost', { type: 'button', onclick: close }, 'Annuler'),
+        createBtn,
+        deployBtn)));
 
+  document.addEventListener('keydown', onEsc);
   document.body.append(m);
+  syncNodeDirs(initialNode);
   loadScriptOnce('/vendor/codemirror.js').then(() => {
-    if (editorHost.isConnected) {
+    if (!closed && editorHost.isConnected) {
       ed = window.DockageEditor.createEditor(editorHost, { value: sample, mode: 'yaml' });
     }
-  }).catch(e => { errEl.textContent = e.message; });
+  }).catch(e => { if (!closed) errEl.textContent = e.message; });
 }

@@ -5,6 +5,7 @@
    - Interdit formellement l'exec sur les conteneurs auto-protégés (dockage.self / dockage.agent).
    - Plafond de sessions simultanées + timeout d'inactivité (30 min). */
 const crypto = require('crypto');
+const { StringDecoder } = require('string_decoder');
 const docker = require('./docker');
 const core = require('./core');
 
@@ -82,6 +83,7 @@ async function openDockerExec({ containerId, shell = '/bin/sh', cols = 80, rows 
 
   let closed = false;
   let idleTimer = null;
+  const decoder = new StringDecoder('utf8');
   const resetIdle = () => {
     if (idleTimer) clearTimeout(idleTimer);
     idleTimer = setTimeout(() => close(), IDLE_TIMEOUT_MS);
@@ -93,16 +95,20 @@ async function openDockerExec({ containerId, shell = '/bin/sh', cols = 80, rows 
     if (closed) return;
     closed = true;
     if (idleTimer) clearTimeout(idleTimer);
+    const rem = decoder.end();
+    if (rem) onData?.(rem);
     try { socket.destroy(); } catch {}
     onEnd?.();
   };
 
   if (head && head.length) {
-    onData?.(head.toString('utf8'));
+    const s = decoder.write(head);
+    if (s) onData?.(s);
   }
   socket.on('data', chunk => {
     resetIdle();
-    onData?.(chunk.toString('utf8'));
+    const s = decoder.write(chunk);
+    if (s) onData?.(s);
   });
   socket.on('end', close);
   socket.on('close', close);

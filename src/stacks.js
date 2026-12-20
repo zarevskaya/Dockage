@@ -165,7 +165,9 @@ function atomicWritePreserve(filePath, content, { defaultMode = 0o640 } = {}) {
     fs.writeFileSync(tmp, bytes, { mode: exists ? (st.mode & 0o7777) : defaultMode, flag: 'wx' });
     if (exists) {
       try { fs.chmodSync(tmp, st.mode & 0o7777); } catch {}
-      try { fs.chownSync(tmp, st.uid, st.gid); } catch {}
+      try { fs.chownSync(tmp, st.uid, st.gid); } catch {
+        try { fs.chownSync(tmp, -1, st.gid); } catch {}
+      }
     } else {
       try { fs.chmodSync(tmp, defaultMode); } catch {}
     }

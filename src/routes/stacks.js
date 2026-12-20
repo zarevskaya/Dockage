@@ -17,6 +17,8 @@ const localStacks = stacksMod.createStackManager({
   },
 });
 
+let stackStreams = 0;
+const STACK_STREAMS_MAX = 12;
 const openStackStreams = new Map();
 sessions.onEnd(sid => {
   for (const close of openStackStreams.get(sid) || []) close();
@@ -178,6 +180,10 @@ module.exports = router => {
   router.get(/^\/api\/stacks\/([^/]+)\/logs$/, async ({ req, res, send, params: [project], q, sid }) => {
     const clean = String(project || '');
     if (!stacksMod.PROJECT_RE.test(clean)) return send(400, { error: 'Nom de stack invalide' });
+    if (stackStreams >= STACK_STREAMS_MAX) return send(429, { error: 'Trop de journaux de stacks ouverts en même temps' });
+    stackStreams++;
+    let released = false;
+    const release = () => { if (!released) { released = true; stackStreams--; } };
     const asked = q.get('tail');
     const tail = /^\d{1,9}$/.test(asked || '') && +asked >= 1 ? Math.min(2000, +asked) : 200;
     const node = nodeOf(q);
@@ -188,6 +194,7 @@ module.exports = router => {
     const close = () => {
       if (closed) return;
       closed = true;
+      release();
       if (ping) clearInterval(ping);
       try { closeRemote?.(); } catch {}
       if (!res.writableEnded && !res.destroyed) res.end();
@@ -231,6 +238,7 @@ module.exports = router => {
         });
       }
     } catch (e) {
+      release();
       return node ? failNode(send, e) : send(e.status || 502, { error: e.message });
     }
 
