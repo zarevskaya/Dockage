@@ -99,9 +99,8 @@ Tout se règle dans `.env` (modèle commenté : [`.env.example`](.env.example)),
 ---
 
 <details>
-<summary><strong>Multi-serveurs (Agent Dockage) & dépannage</strong></summary>
+<summary><strong>Multi-serveurs (Agent Dockage)</strong></summary>
 
-### Agent distant
 L'image `ghcr.io/zarevskaya/dockage-agent:latest` est prête à l'emploi (aucun port à ouvrir sur le serveur distant).
 
 1. Dans votre instance principale de **Dockage**, allez dans **Serveurs › Ajouter un serveur** : Dockage génère un `docker-compose.yml` complet et déjà pré-rempli (`DOCKAGE_URL`, `ENROLL_TOKEN`, options).
@@ -118,11 +117,34 @@ L'image `ghcr.io/zarevskaya/dockage-agent:latest` est prête à l'emploi (aucun 
 
 Après le 1er démarrage, l'identité Ed25519 est sauvée dans `./agent-data/` : vous pouvez retirer `ENROLL_TOKEN` du fichier. Modèle de référence : [`agent/docker-compose.agent.yml`](agent/docker-compose.agent.yml).
 
-### Dépannage rapide
-- **Téléphone perdu sans code de secours** : `docker exec dockage touch data/sans-2fa`, puis reconnectez-vous avec votre mot de passe pour désactiver la 2FA.
+</details>
+
+<details>
+<summary><strong>Dépannage</strong></summary>
+
+### Analyse CVE (Trivy) en timeout DNS (`lookup … i/o timeout`)
+
+Si le serveur héberge son propre DNS local (AdGuard Home, Pi-hole…) ou si un pare-feu bloque le réseau `docker0` (`172.17.0.0/16`), le conteneur éphémère Trivy peut ne pas atteindre le DNS de l'hôte.
+
+- **Côté Docker** — Ajoutez un DNS de secours dans `/etc/docker/daemon.json` puis redémarrez Docker (`systemctl restart docker`) :
+  ```json
+  {
+    "dns": ["192.168.1.10", "1.1.1.1"]
+  }
+  ```
+  *(Remplacez `192.168.1.10` par l'IP de votre DNS local, ou utilisez `["1.1.1.1", "9.9.9.9"]`.)*
+
+- **Côté AdGuard Home** — Dans *Paramètres DNS › Contrôle d'accès*, ajoutez `172.16.0.0/12` aux clients autorisés, et vérifiez qu'AdGuard écoute sur `0.0.0.0` (ou en `network_mode: host` s'il tourne dans Docker).
+
+- **Nettoyage Docker** — Évitez `docker volume prune` / `docker system prune --volumes` : le conteneur Trivy étant éphémère, Docker supprime sinon le volume de cache `dockage-trivy-cache` et force un re-téléchargement complet de la base CVE au scan suivant.
+
+### Compte, sauvegardes & mises à jour
+
+- **Téléphone perdu sans code de secours** : exécutez `docker exec dockage touch data/sans-2fa`, puis reconnectez-vous avec votre mot de passe pour désactiver la 2FA.
+
 - **Sauvegardes automatiques** : Dockage sauvegarde `data/db.json` et son journal dans `data/sauvegardes/` (7 dernières versions conservées).
-- **Non mis à jour automatiquement** : images `build:`, images figées (`@sha256:…`), images privées et Dockage lui-même (mise à jour en 1 clic dans **Réglages › Dockage**).
-- **Analyse CVE (Trivy) en timeout DNS (`lookup … i/o timeout`)** : si le serveur héberge son propre DNS local (AdGuard Home, Pi-hole…) ou filtre `docker0` (`172.17.0.0/16`), le conteneur éphémère Trivy peut ne pas joindre le DNS de l'hôte. Ajoutez `"dns": ["1.1.1.1", "9.9.9.9"]` (ou `["IP-DNS-local", "1.1.1.1"]`) dans `/etc/docker/daemon.json` puis `systemctl restart docker`. Avec AdGuard Home, autorisez `172.16.0.0/12` dans *Paramètres DNS › Contrôle d'accès* (écoute `0.0.0.0` / `network_mode: host`). Évitez aussi `docker volume prune` qui supprime le cache `dockage-trivy-cache` entre deux analyses.
+
+- **Conteneurs non mis à jour automatiquement** : images `build:`, images figées (`@sha256:…`), images privées et Dockage lui-même (mise à jour en 1 clic dans **Réglages › Dockage**).
 
 </details>
 
