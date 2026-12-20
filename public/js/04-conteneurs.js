@@ -59,6 +59,10 @@ function setView(v) {
 
 async function checkNow(btn) {
   await busy(btn, async () => {
+    if (S.overview) {
+      S.overview.checking = true;
+      if (S.page === 'mises-a-jour' && typeof updateUpdates === 'function') updateUpdates();
+    }
     try {
       const r = await api('POST', '/api/updates/check', {});
       await refreshOverview();
@@ -68,8 +72,13 @@ async function checkNow(btn) {
         for (const x of r.results) if (!x.ok) toast(`${x.name} : ${x.error}`, 'err', 7000);
       }
       toast(n ? `${plural(n, 'mise à jour disponible', 'mises à jour disponibles')}` : 'Tout est à jour', n ? 'info' : 'ok');
+    } catch (e) {
+      if (S.overview) {
+        S.overview.checking = false;
+        if (S.page === 'mises-a-jour' && typeof updateUpdates === 'function') updateUpdates();
+      }
+      toast(e.message, 'err');
     }
-    catch (e) { toast(e.message, 'err'); }
   });
 }
 

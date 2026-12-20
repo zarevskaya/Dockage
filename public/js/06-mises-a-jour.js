@@ -283,6 +283,33 @@ function updateUpdates() {
 
   const miniProgress = buildMiniProgressBar();
 
+  // Barre de progression intégrée pendant la recherche des mises à jour (multi-serveurs ou serveur unique)
+  let checkProgress = null;
+  if (o.checking) {
+    if (isAll) {
+      const onlineNodes = (o.nodes || []).filter(n => n.online);
+      const activeChecking = onlineNodes.filter(n => n.checking);
+      const doneNodes = onlineNodes.filter(n => !n.checking);
+      const hasGranular = activeChecking.length > 0 && doneNodes.length > 0 && onlineNodes.length > 1;
+      const pctVal = hasGranular ? Math.round((doneNodes.length / onlineNodes.length) * 100) : 32;
+      checkProgress = h('div.upcheck-bar.glass',
+        h('div.upprog-head',
+          h('span.upcheck-title', icon('update'), h('b', activeChecking.length ? `Recherche en cours sur ${plural(activeChecking.length, 'serveur', 'serveurs')}…` : 'Recherche des mises à jour en cours sur les serveurs…')),
+          hasGranular ? h('span.upprog-pct', `${doneNodes.length}/${onlineNodes.length} · ${pctVal} %`) : h('span.faint', { style: 'font-size:12px' }, 'Interrogation des registres…')),
+        progressBar(pctVal, hasGranular ? '' : 'indeterminate'),
+        onlineNodes.length > 1 ? h('div.upcheck-nodes', onlineNodes.map(n =>
+          h('span.chip' + (n.checking ? '.update' : '.ok'),
+            n.checking ? icon('update') : icon('check'),
+            n.name))) : null);
+    } else {
+      checkProgress = h('div.upcheck-bar.glass',
+        h('div.upprog-head',
+          h('span.upcheck-title', icon('update'), h('b', 'Recherche des mises à jour en cours…')),
+          h('span.faint', { style: 'font-size:12px' }, 'Interrogation des registres…')),
+        progressBar(32, 'indeterminate'));
+    }
+  }
+
   // Agents Dockage distants à mettre à jour (ou en cours de mise à jour) sur l'onglet actif (« Tous » ou serveur distant)
   const localImg = S.serversSummary?.localAgentImage || S.localAgentImage || null;
   const scopedAgents = isAll ? (S.agents || []) : (S.node && S.node !== 'local' ? (S.agents || []).filter(a => a.id === S.node) : []);
@@ -447,7 +474,7 @@ function updateUpdates() {
   const hasLocal = isAll ? list.some(c => (c.nodeId || 'local') === 'local') : S.node === 'local';
   // Opérations récentes : historique terminé uniquement (les opérations actives sont dans la fenêtre de suivi, sans doublon).
   const pastJobs = S.jobs.filter(j => j.state !== 'running' && j.state !== 'queued');
-  fill(box, offlineNote, miniProgress, banner,
+  fill(box, offlineNote, miniProgress, checkProgress, banner,
     selfSection,
     agentsSection,
     h('div.section-title', isAll ? 'Conteneurs (tous les serveurs)' : 'Conteneurs'),

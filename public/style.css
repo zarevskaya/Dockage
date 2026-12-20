@@ -769,6 +769,14 @@ code.secret{font-size:12.5px;color:var(--text);background:rgba(var(--fg-rgb),.06
 .pbar i{position:relative;display:block;height:100%;border-radius:99px;background:var(--grad);transition:width .45s var(--ease),background .3s;overflow:hidden}
 .pbar.ok i{background:var(--ok);box-shadow:0 0 10px rgba(52,211,153,.45)}
 .pbar.warn i{background:var(--warn)}
+@keyframes pbar-indet{0%{transform:translateX(-110%)}100%{transform:translateX(330%)}}
+.pbar.indeterminate i{width:32%!important;animation:pbar-indet 1.4s var(--ease) infinite}
+.upcheck-bar{display:grid;gap:8px;padding:12px 16px;margin-bottom:16px;border-radius:var(--r2);border-color:rgba(var(--v-rgb),.38)}
+.upcheck-bar .upprog-head{font-size:13px}
+.upcheck-bar .upcheck-title{display:inline-flex;align-items:center;gap:8px;min-width:0}
+.upcheck-bar .upcheck-title .i{width:15px;height:15px;color:var(--v);flex:none}
+.upcheck-nodes{display:flex;flex-wrap:wrap;gap:6px}
+.upcheck-nodes .chip{font-size:11px;padding:2px 8px}
 /* Effets configurables (Réglages › Apparence › Barre de progression) */
 @keyframes pbar-shimmer{from{transform:translateX(-120%)}to{transform:translateX(260%)}}
 @keyframes pbar-stripes{from{background-position:0 0}to{background-position:28px 0}}
