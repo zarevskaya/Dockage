@@ -294,6 +294,7 @@ function updateUpdates() {
     return { a, su, suActive, outdated };
   }).filter(x => x.outdated || x.su);
   const outdatedAgents = agentItems.filter(x => x.outdated && !x.suActive);
+  const canBatchAgents = agentItems.filter(x => x.outdated && x.a.online && !x.a.readOnly && x.a.allowSelfUpdate && !x.suActive).map(x => x.a);
 
   const agentRow = ({ a, su, suActive, outdated }) => {
     const canPush = outdated && a.online && !a.readOnly && a.allowSelfUpdate && !suActive;
@@ -336,7 +337,12 @@ function updateUpdates() {
   };
 
   const agentsSection = agentItems.length ? [
-    h('div.section-title', 'Agents Dockage'),
+    h('div.row', { style: 'align-items:center;justify-content:space-between;gap:10px;margin:22px 0 10px' },
+      h('div.section-title', { style: 'margin:0' }, 'Agents Dockage'),
+      canBatchAgents.length > 1 ? h('button.btn.sm.primary', {
+        type: 'button',
+        onclick: () => openAgentBatchUpdateModal(canBatchAgents),
+      }, icon('sparkles'), `Tout mettre à jour (${canBatchAgents.length})`) : null),
     h('div.glass#upagents', { style: 'border-radius:var(--r2);margin-bottom:20px' }, agentItems.map(agentRow)),
   ] : null;
 
@@ -366,9 +372,13 @@ function updateUpdates() {
           h('p', 'Une nouvelle image de Dockage a été publiée sur le registre. Lancez la mise à jour en 1 clic ci-dessous (protégée par mot de passe + 2FA, avec retour en arrière automatique).')),
           h('button.btn.primary', { type: 'button', onclick: () => openSelfUpdateModal() }, icon('sparkles'), 'Mettre à jour Dockage'))
     : outdatedAgents.length
-      ? h('div.banner.glass', h('div.glow', icon('sparkles')), h('div',
+      ? h('div.banner.glass', h('div.glow', icon('sparkles')), h('div', { style: 'flex:1' },
           h('h3', plural(outdatedAgents.length, 'mise à jour d’agent disponible', 'mises à jour d’agents disponibles')),
-          h('p', 'Une nouvelle image dockage-agent:latest est disponible sur le serveur central.')))
+          h('p', 'Une nouvelle image dockage-agent:latest est disponible sur le serveur central.')),
+          canBatchAgents.length > 1 ? h('button.btn.primary', {
+            type: 'button',
+            onclick: () => openAgentBatchUpdateModal(canBatchAgents),
+          }, icon('sparkles'), `Mettre à jour les agents (${canBatchAgents.length})`) : null)
       : h('div.banner.glass', h('div.glow', icon('check')), h('div', h('h3', 'Tout est à jour'), h('p', isAll ? 'Aucune mise à jour disponible sur les serveurs en ligne.' : `Prochaine recherche automatique dans moins de ${sch.checkHours} h.`)));
 
   const row = c => {

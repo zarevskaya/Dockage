@@ -256,6 +256,51 @@ module.exports = router => {
     }
   });
 
+  // Auto-mise à jour groupée de plusieurs agents distants (mot de passe + 2FA vérifiés une seule fois).
+  router.post('/api/agents/self-update-all', async ctx => {
+    const { req, send, body } = ctx;
+    const { attempt, failed, succeeded } = limits(req, ctx);
+    if (!attempt()) return send(429, { error: 'Trop d’essais, réessayez dans 15 minutes' });
+    let ok;
+    try { ok = await auth.checkAdmin(db.admin.user, body.password); }
+    catch (e) { succeeded(); if (!e.busy) throw e; return send(503, { error: e.message }); }
+    if (!ok) { failed(); return send(403, { error: 'Mot de passe de Dockage incorrect' }); }
+    if (db.admin.totp && !auth.checkSecondFactor(body.code)) {
+      failed(); save();
+      return send(403, { error: 'Code de double authentification incorrect' });
+    }
+    succeeded();
+
+    const rawIds = Array.isArray(body.ids) ? body.ids : [];
+    const seen = new Set();
+    const ids = [];
+    for (const raw of rawIds.slice(0, 64)) {
+      const id = String(raw || '');
+      if (agents.AGENT_ID_RE.test(id) && !seen.has(id)) {
+        seen.add(id);
+        ids.push(id);
+      }
+    }
+    if (!ids.length) return send(400, { error: 'Aucun agent valide sélectionné.' });
+
+    const started = [];
+    const errors = [];
+    for (const id of ids) {
+      const a = agents.getAgent(id);
+      const name = a?.name || id;
+      try {
+        const job = await agents.startSelfUpdate(id);
+        started.push({ id, name, job });
+      } catch (e) {
+        errors.push({ id, name, error: e.message || 'Impossible de lancer la mise à jour' });
+      }
+    }
+    if (started.length) {
+      audit(req, 'mise à jour groupée d’agents lancée', started.map(x => x.name).join(', '), 'ok');
+    }
+    send(200, { started, errors });
+  });
+
   // Auto-mise à jour d'un agent distant (poussée chiffrée de dockage-agent:latest via WSS) :
   // exige mot de passe (+ code 2FA si activée) + ALLOW_SELF_UPDATE=true côté agent.
   router.post(/^\/api\/agents\/([a-f0-9]{16,64})\/self-update$/, async ctx => {

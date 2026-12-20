@@ -515,18 +515,34 @@ async function paintSelf() {
   const box = $('#selfinfo'); if (!box) return;
   let s; try { s = await api('GET', '/api/self'); } catch (e) { fill(box, h('p.error', e.message)); return; }
   const built = s.imageAge === null ? '' : s.imageAge === 0 ? 'image construite aujourd’hui' : `image construite il y a ${plural(s.imageAge, 'jour', 'jours')}`;
+  const checked = s.checkedAt ? `vérifié ${ago(s.checkedAt)}` : '';
   // Même contrôle que le serveur : un chemin simple, sinon pas de « cd » (rien d'autre ne doit pouvoir être collé).
   const dir = typeof s.dir === 'string' && /^\/[A-Za-z0-9._\/-]{1,300}$/.test(s.dir) ? s.dir : null;
   const selfBtn = h('button.btn.sm.primary', { type: 'button', onclick: openSelfUpdateModal }, icon('update'), 'Mettre à jour Dockage');
+  const forceBtn = h('button.btn.sm', { type: 'button', onclick: openSelfUpdateModal }, icon('update'), 'Forcer la mise à jour en 1 clic');
+  const checkBtn = h('button.btn.sm.ghost', {
+    type: 'button',
+    onclick: async e => {
+      await busy(e.currentTarget, async () => {
+        try {
+          await api('POST', '/api/updates/check', {});
+          await refreshOverview(true);
+          await paintSelf();
+        } catch (er) {
+          toast(er.message, 'err');
+        }
+      });
+    },
+  }, icon('update'), 'Vérifier maintenant');
   const howTo = [
-    h('p', dir ? 'Ou à la main sur le NAS :' : 'Ou à la main sur le NAS, dans le dossier de Dockage :'),
+    h('p', dir ? 'À la main sur le NAS :' : 'À la main sur le NAS, dans le dossier de Dockage :'),
     h('pre', `${dir ? `cd ${dir}\n` : ''}docker compose pull\ndocker compose up -d`),
   ];
   fill(box,
     h('p', s.updateAvailable
       ? h('span.chip.update', icon('up'), 'Nouvelle version disponible')
       : h('span.chip' + (s.old ? '.warn' : '.ok'), s.old ? 'À mettre à jour' : [icon('check'), 'À jour']), ' ',
-      h('span.muted', { style: 'font-size:13px' }, [built, `Node.js ${s.node}`].filter(Boolean).join(' · '))),
+      h('span.muted', { style: 'font-size:13px' }, [built, checked, `Node.js ${s.node}`].filter(Boolean).join(' · '))),
     s.updateAvailable
       ? [h('p', 'Une nouvelle image de Dockage a été publiée sur le registre. Lancez la mise à jour en 1 clic (avec retour en arrière automatique en cas d’échec).'),
           h('div.row', { style: 'margin:10px 0' }, selfBtn),
@@ -534,10 +550,12 @@ async function paintSelf() {
       : s.old
       ? [h('p.error', 'Image de plus de 30 jours : mettez à jour Dockage pour recevoir les derniers correctifs de sécurité.'),
           h('div.row', { style: 'margin:10px 0' }, selfBtn), howTo]
-      : [h('p.muted', s.imageAge === null ? 'Rien à faire pour l’instant. Vous pouvez vérifier et installer une nouvelle image en un clic ci-dessous.'
+      : [h('p.muted', s.imageAge === null ? 'Rien à faire pour l’instant.'
           : 'Rien à faire. Au-delà de 30 jours, Dockage vous rappellera ici de le mettre à jour (correctifs de sécurité).'),
-        h('div.row', { style: 'margin:10px 0' }, selfBtn),
-        h('details.howto', h('summary', 'Mettre à jour à la main (ligne de commande)'), howTo)]);
+        h('div.row', { style: 'margin:8px 0' }, checkBtn),
+        h('details.howto', h('summary', 'Mettre à jour manuellement ou forcer une mise à jour'),
+          h('div.row', { style: 'margin:8px 0 10px' }, forceBtn),
+          howTo)]);
 }
 
 /* ---------- Double authentification (point 8 de l'audit) ---------- */

@@ -11,12 +11,31 @@ function dismissSu(agentId, su) {
   if (S.page === 'mises-a-jour' && typeof updateUpdates === 'function') updateUpdates();
 }
 
+function updatableAgents(list) {
+  const localImg = S.serversSummary?.localAgentImage || S.localAgentImage || null;
+  return (list || []).filter(a => {
+    const suRaw = a.selfUpdateJob || null;
+    const su = isSuVisible(a.id, suRaw) ? suRaw : null;
+    const suActive = !!(su && (su.state === 'running' || su.state === 'reconnecting'));
+    const outdated = !!(localImg && a.imageId && a.imageId !== localImg.id) || !!a.selfUpdateAvailable;
+    return outdated && a.online && !a.readOnly && a.allowSelfUpdate && !suActive;
+  });
+}
+
 function renderServers() {
   const page = $('#page');
   const addBtn = h('button.btn.primary', { onclick: () => openEnrollModal() }, icon('server'), 'Ajouter un serveur');
   const refBtn = h('button.btn', { onclick: e => busy(e.currentTarget, () => refreshServersSummary(false)) }, icon('restart'), 'Actualiser');
+  const updAllBtn = h('button.btn.primary#srvupdall', {
+    type: 'button',
+    hidden: true,
+    onclick: () => {
+      const list = updatableAgents(S.serversSummary?.agents || S.agents || []);
+      if (list.length > 1) openAgentBatchUpdateModal(list);
+    },
+  });
   page.append(h('div.page',
-    pageHead('Serveurs', 'Vue d’ensemble, statistiques en direct et gestion de vos serveurs Docker (local + agents WSS Ed25519).', refBtn, addBtn),
+    pageHead('Serveurs', 'Vue d’ensemble, statistiques en direct et gestion de vos serveurs Docker (local + agents WSS Ed25519).', updAllBtn, refBtn, addBtn),
     h('div.tiles.srvsum#srvtiles'),
     h('div#srvbody')));
   updateServers();
@@ -95,6 +114,12 @@ function updateServers() {
   if (!box) return;
   const sum = S.serversSummary;
   const agents = sum?.agents || S.agents || [];
+  const updAllBtn = $('#srvupdall');
+  if (updAllBtn) {
+    const canBatch = updatableAgents(agents);
+    updAllBtn.hidden = canBatch.length < 2;
+    if (canBatch.length >= 2) fill(updAllBtn, icon('sparkles'), `Mettre à jour les agents (${canBatch.length})`);
+  }
   const local = sum?.local || {
     id: 'local', name: 'Serveur local', online: !S.dockerError, readOnly: false,
     hostname: S.overview?.host?.name || '', dockerVersion: S.overview?.host?.version || '',
@@ -323,6 +348,61 @@ function openAgentUpdateModal(a) {
   const form = h('form', { onsubmit: submit },
     h('h3', `Mettre à jour l’agent « ${a.name} » ?`),
     h('p', 'Dockage va envoyer sa dernière image dockage-agent:latest chiffrée via WSS, vérifier son empreinte SHA-256 et redémarrer l’agent sur ce serveur (retour en arrière automatique en cas d’échec).'),
+    h('div.srvfield', h('label', 'Mot de passe de Dockage'), pwIn),
+    codeField,
+    errEl,
+    h('div.acts',
+      h('button.btn.ghost', { type: 'button', onclick: close }, 'Annuler'),
+      submitBtn));
+  const m = h('div.modal', { role: 'dialog', 'aria-modal': 'true', onclick: e => { if (e.target === m) close(); } },
+    h('div.box.glass', { style: 'width:min(480px,100%)' }, form));
+  document.body.append(m);
+  document.addEventListener('keydown', key);
+  pwIn.focus();
+  api('GET', '/api/2fa').then(st => { if (st?.enabled && codeField.isConnected) codeField.hidden = false; }).catch(() => {});
+}
+
+function openAgentBatchUpdateModal(list) {
+  const close = () => { m.remove(); document.removeEventListener('keydown', key); };
+  const key = e => { if (e.key === 'Escape') close(); };
+  const pwIn = h('input.input', { type: 'password', autocomplete: 'current-password', placeholder: 'Mot de passe de Dockage', required: true });
+  const codeIn = h('input.input', { autocomplete: 'one-time-code', placeholder: 'Code 2FA à 6 chiffres', inputmode: 'numeric' });
+  const codeField = h('div.srvfield', h('label', 'Code de double authentification'), codeIn);
+  codeField.hidden = true;
+  const errEl = h('p.error');
+  errEl.hidden = true;
+  const submitBtn = h('button.btn.primary', { type: 'submit' }, icon('sparkles'), `Mettre à jour (${list.length} agents)`);
+  const submit = async e => {
+    e.preventDefault();
+    errEl.hidden = true;
+    await busy(submitBtn, async () => {
+      try {
+        const res = await api('POST', '/api/agents/self-update-all', {
+          ids: list.map(a => a.id),
+          password: pwIn.value || '',
+          ...(codeField.hidden ? {} : { code: String(codeIn.value || '').trim() }),
+        });
+        close();
+        const startedCount = Array.isArray(res?.started) ? res.started.length : 0;
+        if (startedCount) {
+          toast(`Mise à jour lancée pour ${plural(startedCount, 'agent', 'agents')}`, 'info');
+        }
+        for (const er of res?.errors || []) {
+          toast(`${er.name || er.id} : ${er.error}`, 'err', 7000);
+        }
+        if (S.page === 'serveurs') await refreshServersSummary(false);
+        else await refreshAgents(false);
+      } catch (er) {
+        errEl.textContent = er.message;
+        errEl.hidden = false;
+      }
+    });
+  };
+  const form = h('form', { onsubmit: submit },
+    h('h3', `Mettre à jour ${list.length} agents ?`),
+    h('p', 'Dockage va lancer en parallèle la mise à jour chiffrée (WSS + SHA-256) sur : ',
+      h('b', list.map(a => a.name).join(', ')),
+      '. Votre mot de passe (et 2FA si active) n’est vérifié qu’une seule fois.'),
     h('div.srvfield', h('label', 'Mot de passe de Dockage'), pwIn),
     codeField,
     errEl,
