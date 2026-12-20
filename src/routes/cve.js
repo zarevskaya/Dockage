@@ -38,7 +38,7 @@ function sanitizeRemoteScan(s) {
     at: Number.isFinite(s.at) ? s.at : 0,
     counts: cnt,
     vulns,
-    error: s.error ? String(s.error).slice(0, 300) : null,
+    error: s.error ? String(s.error).slice(0, 500) : null,
   };
 }
 

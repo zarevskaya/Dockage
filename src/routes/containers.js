@@ -79,7 +79,7 @@ function sanitizeRemoteContainer(c, { nodeId, nodeName, readOnly, nodeCpus, node
     cveSum = {
       at: Number.isFinite(c.cve.at) ? c.cve.at : 0,
       counts: cnt,
-      error: c.cve.error ? String(c.cve.error).slice(0, 300) : null,
+      error: c.cve.error ? String(c.cve.error).slice(0, 500) : null,
     };
   }
   return {
