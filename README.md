@@ -46,8 +46,9 @@ Ouvrez `http://IP-du-serveur:3088`, saisissez le code d'installation et créez v
 
 ## Fonctionnalités
 
-- **Vue globale** — Tous vos conteneurs regroupés par projet compose : état, ports, CPU et mémoire en direct.
-- **Actions & journaux** — Démarrer, arrêter, redémarrer en un clic et suivre les logs en direct avec filtre.
+- **Vue globale** — Tous vos conteneurs regroupés par projet compose : état, ports, réseaux, stack associée, CPU et mémoire en direct.
+- **Stacks Compose & Éditeur web** — Découverte automatique de vos stacks (`STACKS_DIRS` + labels Docker), statuts `Running` / `Partial` / `Stopped` / `Orphaned`, éditeur **CodeMirror** (YAML + `.env` avec masquage des secrets et validation avant sauvegarde atomique préservant les droits), actions `Up`, `Stop`, `Restart`, `Pull`, `Update`, `Down` et journaux agrégés en temps réel (**local et agents distants**).
+- **Actions, Inspect & Console (Exec)** — Démarrer, arrêter, redémarrer, pause/reprendre, recréer, kill, supprimer, logs en direct avec filtre, **Inspect JSON** recherchable et **console interactive (`xterm.js`)** relayée de façon sécurisée (ticket à usage unique).
 - **Mises à jour & rollback** — Détection régulière (Docker Hub, `ghcr.io`, `lscr.io`…), mise à jour manuelle ou automatique la nuit, **auto-mise à jour de Dockage en 1 clic** (Réglages › Dockage) et **retour en arrière automatique** si le nouveau conteneur ne démarre pas ou échoue au healthcheck.
 - **Failles de sécurité (CVE · Trivy)** — Option activable dans **Réglages › Mises à jour** : analyse séquentielle des images (**serveur local et agents distants**) via un conteneur éphémère Trivy durci (socket en lecture seule), badges Critique/Haute, onglet **Sécurité** avec bouton **Patcher maintenant**, contournement du délai de prudence la nuit et **alertes Gotify / e-mail dédiées** sans inondation.
 - **Nettoyage & disques** — Suppression des anciennes images inutilisées et surveillance de l'espace disque (`DISKS_PATH`).
@@ -70,6 +71,28 @@ docker compose up -d
 
 Vos réglages (`.env`) et sauvegardes (`data/`) sont conservés.
 
+### Migration depuis une version précédente (Stacks Compose & Console)
+
+Tout fonctionne **immédiatement** sans rien casser (conteneurs, alertes, mises à jour, *Inspect*, *Console*, liste des stacks par labels Docker).
+
+Pour activer **l'édition, la création et le déploiement de stacks Compose** (sur le serveur central et/ou vos agents distants) :
+
+1. Ajoutez dans votre `.env` (ou directement dans `environment:`) le ou les dossiers contenant vos stacks (séparés par des virgules, quel que soit leur chemin sur le serveur) :
+   ```env
+   STACKS_DIRS=/chemin/vers/vos/stacks
+   ```
+2. Montez chaque dossier **au même chemin absolu en lecture/écriture (1:1)** dans `docker-compose.yml` (central et/ou agent) — indispensable pour que les volumes relatifs `./data:/data` dans vos `compose.yaml` pointent au bon endroit sur l'hôte :
+   ```yaml
+   volumes:
+     - /chemin/vers/vos/stacks:/chemin/vers/vos/stacks:rw
+   ```
+3. Relevez les plafonds pour `docker-compose` standalone si votre fichier compose est ancien :
+   - **Dockage central** : `mem_limit: 384m`, `pids_limit: 192`
+   - **Agent distant** : `mem_limit: 256m`, `pids_limit: 128` *(relevés automatiquement si vous utilisez la mise à jour d'agent en 1 clic)*
+4. Appliquez avec `docker compose pull && docker compose up -d`.
+
+> Si vous utilisez un `docker-socket-proxy` devant Docker, assurez-vous d'avoir `EXEC=1` (pour la console), `NETWORKS=1` et `VOLUMES=1` (pour `compose up/down`).
+
 ---
 
 ## Variables d'environnement
@@ -91,6 +114,7 @@ Tout se règle dans `.env` (modèle commenté : [`.env.example`](.env.example)),
 | `AUTO_UPDATE_DELAY` | `2` | Délai de prudence avant auto-update (jours, `0` = aucun) |
 | `DISKS_PATH` | `/srv` | Dossier des disques monté en lecture seule |
 | `DISK_ALERT` | `90` | Seuil d'alerte disque plein (%) |
+| `STACKS_DIRS` | *(vide)* | Dossiers racines de stacks Compose (séparés par `,`), à monter 1:1 en `:rw` |
 | `CONTAINER_NAME` | `dockage` | Nom du conteneur (utile si plusieurs instances sur la même machine) |
 
 - **Reverse proxy HTTPS** : pointez vers `http://127.0.0.1:3088` (ou `http://dockage:3000` sur un réseau Docker commun), puis définissez `DOMAIN`.
