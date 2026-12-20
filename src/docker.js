@@ -242,6 +242,5 @@ module.exports = {
     api('POST', `/containers/${enc(id)}/exec`, { body: { AttachStdin: true, AttachStdout: true, AttachStderr: true, Tty: !!tty, Cmd: cmd } }),
   execResize: (execId, cols, rows) =>
     api('POST', `/exec/${enc(execId)}/resize?${q({ h: Math.max(1, Math.min(500, Math.round(Number(rows) || 24))), w: Math.max(1, Math.min(500, Math.round(Number(cols) || 80))) })}`),
-  execInspect: execId => api('GET', `/exec/${enc(execId)}/json`),
   stats: id => api('GET', `/containers/${enc(id)}/stats?stream=false&one-shot=true`, { timeout: 10000 }),
 };

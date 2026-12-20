@@ -1,7 +1,7 @@
 /* Squelette de l'application : barre latérale, pages, rafraîchissement automatique. */
 
 const S = {
-  overview: null, stats: {}, host: null, jobs: [], page: null, timers: [],
+  overview: null, stats: {}, host: null, jobs: [], page: null, pageCleanup: null, timers: [],
   node: (() => { try { return sessionStorage.getItem('dockage.node') || 'local'; } catch { return 'local'; } })(),
   agents: [],
   serversSummary: null,
@@ -67,6 +67,8 @@ function stopApp() {
   S.timers = [];
   if (visHandler) { document.removeEventListener('visibilitychange', visHandler); visHandler = null; }
   window.onhashchange = null;
+  try { S.pageCleanup?.(); } catch {}
+  S.pageCleanup = null;
   closeDrawer();
   if (typeof closeUpdateModal === 'function') closeUpdateModal(true);
   if (typeof stopProgDemo === 'function') stopProgDemo();
@@ -261,6 +263,8 @@ function route() {
   S.side?.classList.remove('open');
   document.title = `${PAGES[page].title} · ${brandName()}`;
   renderNav();
+  try { S.pageCleanup?.(); } catch {}
+  S.pageCleanup = null;
   clear($('#page'));
   PAGES[page].render(S.sub);
 }

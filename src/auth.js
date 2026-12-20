@@ -119,4 +119,4 @@ function checkSecondFactor(code) {
   return null;
 }
 
-module.exports = { hashPassword, checkAdmin, setup, totpStep, newTotpSecret, saveTotpSecret, readTotpSecret, issueRecoveryCodes, checkSecondFactor };
+module.exports = { hashPassword, checkAdmin, setup, totpStep, newTotpSecret, saveTotpSecret, issueRecoveryCodes, checkSecondFactor };

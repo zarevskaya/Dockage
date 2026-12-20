@@ -358,7 +358,9 @@ function createAgentRuntime(opts = {}) {
 
       case 'stacks.job': {
         const job = stackManager.getJob(String(params.jobId || ''));
-        if (!job) throw Object.assign(new Error('Opération introuvable'), { status: 404 });
+        if (!job || (params.project && job.project !== String(params.project))) {
+          throw Object.assign(new Error('Opération introuvable'), { status: 404 });
+        }
         return job;
       }
 

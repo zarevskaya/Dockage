@@ -338,7 +338,7 @@ async function openDrawer(id, tab = 'apercu', nodeId = null) {
     }
 
     let shell = '/bin/sh';
-    let term = null, fitAddon = null, ws = null, ro = null, disposed = false;
+    let term = null, fitAddon = null, ws = null, ro = null, dataSub = null, disposed = false;
     const shellSel = h('select.input', { style: 'width:auto', onchange: e => { shell = e.target.value; } },
       h('option', { value: '/bin/sh' }, '/bin/sh'),
       h('option', { value: '/bin/bash' }, '/bin/bash'),
@@ -349,6 +349,8 @@ async function openDrawer(id, tab = 'apercu', nodeId = null) {
     body.append(h('div.logbar', shellSel, connectBtn, statusEl, h('span.spacer')), host);
 
     const teardown = () => {
+      try { dataSub?.dispose(); } catch {}
+      dataSub = null;
       try { ws?.close(); } catch {}
       ws = null;
       try { ro?.disconnect(); } catch {}
@@ -401,7 +403,7 @@ async function openDrawer(id, tab = 'apercu', nodeId = null) {
           if (statusEl.textContent.startsWith('Connecté')) statusEl.textContent = 'Déconnecté';
         };
         ws.onerror = () => { statusEl.textContent = 'Erreur de connexion WebSocket'; };
-        term.onData(data => {
+        dataSub = term.onData(data => {
           if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'in', data }));
         });
         ro = new ResizeObserver(() => {

@@ -133,7 +133,6 @@ async function openDockerExec({ containerId, shell = '/bin/sh', cols = 80, rows 
 }
 
 module.exports = {
-  ALLOWED_SHELLS,
   MAX_LOCAL_EXECS,
   issueTicket,
   consumeTicket,

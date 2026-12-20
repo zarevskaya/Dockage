@@ -89,4 +89,4 @@ let main = null;
 const get = () => main ??= create({ data: require('./config').DATA });
 function watch() { setInterval(() => { try { get().daily(); } catch (e) { console.error('sauvegarde :', e.message); } }, 3600e3).unref(); }
 
-module.exports = { create, codeOf, get, watch, NAME };
+module.exports = { create, get, watch };

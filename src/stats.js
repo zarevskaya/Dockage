@@ -61,4 +61,4 @@ async function snapshot() {
   return Object.fromEntries([...history].map(([id, h]) => [id, h]));
 }
 
-module.exports = { snapshot, cpuPercent, memUsed };
+module.exports = { snapshot };

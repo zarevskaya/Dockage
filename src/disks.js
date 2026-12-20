@@ -102,12 +102,13 @@ async function snapshot() {
 
 const human = n => { const u = ['o', 'Ko', 'Mo', 'Go', 'To', 'Po']; let i = 0; while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; } return `${n.toFixed(i > 2 ? 1 : 0).replace('.', ',')} ${u[i]}`; };
 // Surveillance de fond : toutes les 10 minutes, même sans page ouverte.
-function watch() {
+function watch(alertFn) {
+  if (typeof alertFn !== 'function') return;
   const check = watcher();
   const run = async () => {
     const { list } = await scan(opts()).catch(() => ({ list: [] }));
     for (const d of check(list, require('./config').DISK_ALERT))
-      require('./notify').alert('disks', { title: `Disque presque plein : ${d.name}`, priority: 7,
+      alertFn('disks', { title: `Disque presque plein : ${d.name}`, priority: 7,
         message: `${d.name}${d.path ? ` (${d.path})` : ''} est rempli à ${String(d.pct).replace('.', ',')} % : il reste ${human(d.free)} sur ${human(d.size)}.` });
   };
   setTimeout(run, 60e3).unref();

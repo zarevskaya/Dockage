@@ -139,6 +139,9 @@ function validateComposeYaml(content) {
     if (!obj.services || typeof obj.services !== 'object' || Array.isArray(obj.services) || !Object.keys(obj.services).length) {
       return { ok: false, error: 'Section « services » absente ou vide.' };
     }
+    if (obj.name !== undefined && (typeof obj.name !== 'string' || !PROJECT_RE.test(obj.name))) {
+      return { ok: false, error: 'Champ « name » invalide (lettres, chiffres, ., - ou _, 1 à 128 caractères).' };
+    }
     return { ok: true, services: Object.keys(obj.services), projectName: typeof obj.name === 'string' ? obj.name : null };
   } catch (e) {
     return { ok: false, error: `YAML invalide : ${e.message}` };
@@ -270,9 +273,9 @@ function createStackManager({
 
   async function discover() {
     const dirs = activeDirs();
+    const realRoots = resolveRealRoots(dirs);
     const containers = await docker.containers();
     const byProject = new Map();
-    const dockerWorkingDirs = new Set();
 
     for (const c of containers) {
       const L = c.Labels || {};
@@ -280,7 +283,6 @@ function createStackManager({
       if (!project || !PROJECT_RE.test(project)) continue;
       const wd = L['com.docker.compose.project.working_dir'] || null;
       const cfgFiles = L['com.docker.compose.project.config_files'] || null;
-      if (wd && wd.startsWith('/') && !wd.includes('..')) dockerWorkingDirs.add(wd);
       if (!byProject.has(project)) {
         byProject.set(project, { project, workingDir: wd, configFiles: cfgFiles, containers: [], self: false });
       }
@@ -301,15 +303,33 @@ function createStackManager({
       });
     }
 
-    const diskEntries = scanStackDirs(dirs);
+    const diskEntries = scanStackDirs(dirs).map(entry => {
+      const composePath = path.join(entry.dir, entry.composeFile);
+      const acc = checkAccess(composePath);
+      const meta = acc.readable ? readComposeMeta(composePath) : { services: [], name: null, error: 'Permission refusée' };
+      const baseProject = meta.name || path.basename(entry.dir);
+      const exactWd = byProject.get(baseProject)?.workingDir;
+      const matchesWd = !!(exactWd && path.resolve(exactWd) === entry.dir);
+      return { ...entry, acc, meta, baseProject, matchesWd };
+    }).sort((a, b) => (b.matchesWd ? 1 : 0) - (a.matchesWd ? 1 : 0));
+
     const stacks = new Map();
 
     // 1. Stacks trouvées sur disque dans STACKS_DIRS
     for (const entry of diskEntries) {
-      const composePath = path.join(entry.dir, entry.composeFile);
-      const acc = checkAccess(composePath);
-      const meta = acc.readable ? readComposeMeta(composePath) : { services: [], name: null, error: 'Permission refusée' };
-      const project = meta.name || path.basename(entry.dir);
+      const { acc, meta } = entry;
+      let project = entry.baseProject;
+      if (stacks.has(project)) {
+        const parent = path.basename(path.dirname(entry.dir));
+        const candidate = `${parent}-${project}`.replace(/[^a-zA-Z0-9_.-]/g, '-');
+        if (parent && PROJECT_RE.test(candidate) && !stacks.has(candidate)) {
+          project = candidate;
+        } else {
+          let suffix = 2;
+          while (stacks.has(`${project}-${suffix}`)) suffix++;
+          project = `${project}-${suffix}`;
+        }
+      }
       const matched = byProject.get(project);
       if (matched) byProject.delete(project);
 
@@ -339,15 +359,20 @@ function createStackManager({
       });
     }
 
-    // 2. Projets Docker restants (soit dans un working_dir accessible hors STACKS_DIRS, soit réellement Orphaned)
+    // 2. Projets Docker restants (dans STACKS_DIRS au-delà de MAX_SCAN_DEPTH, ou réellement Orphaned hors STACKS_DIRS)
     for (const [project, info] of byProject.entries()) {
       let dir = null, files = null;
-      if (info.workingDir) {
-        const candidate = inspectDirFiles(info.workingDir);
-        if (candidate) {
-          dir = info.workingDir;
-          files = candidate;
-        }
+      if (info.workingDir && info.workingDir.startsWith('/') && !info.workingDir.split('/').includes('..')) {
+        try {
+          const realWd = fs.realpathSync(info.workingDir);
+          if (realRoots.some(r => isInsideReal(realWd, r))) {
+            const candidate = inspectDirFiles(realWd);
+            if (candidate) {
+              dir = realWd;
+              files = candidate;
+            }
+          }
+        } catch {}
       }
       if (dir && files) {
         const composePath = path.join(dir, files.composeFile);
@@ -399,7 +424,7 @@ function createStackManager({
 
     return {
       dirs,
-      allowedRoots: [...dirs, ...dockerWorkingDirs],
+      allowedRoots: dirs,
       stacks: [...stacks.values()].sort((a, b) => a.project.localeCompare(b.project)),
     };
   }
@@ -454,11 +479,13 @@ function createStackManager({
 
     const realDir = assertSafeDir(s.dir, allowedRoots);
     const targetComposeName = composeFile ? validateFileName(composeFile) : s.composeFile;
+    let nextProject = project;
     if (composeContent !== undefined) {
       const v = validateComposeYaml(composeContent);
       if (!v.ok) throw Object.assign(new Error(v.error), { status: 400 });
       const cp = assertSafeFile(realDir, targetComposeName, allowedRoots, { forWrite: true });
       atomicWritePreserve(cp, composeContent, { defaultMode: 0o640 });
+      nextProject = v.projectName || path.basename(realDir);
     }
     if (Array.isArray(envs)) {
       for (const item of envs) {
@@ -468,7 +495,12 @@ function createStackManager({
         atomicWritePreserve(ep, item.content, { defaultMode: 0o600 });
       }
     }
-    return get(project);
+    try {
+      return await get(project);
+    } catch (e) {
+      if (e.status === 404 && nextProject && nextProject !== project) return get(nextProject);
+      throw e;
+    }
   }
 
   async function create({ rootDir, name, composeContent, envContent } = {}) {
@@ -497,7 +529,7 @@ function createStackManager({
     if (typeof envContent === 'string' && envContent.length > 0) {
       atomicWritePreserve(path.join(targetDir, '.env'), envContent, { defaultMode: 0o600 });
     }
-    return get(cleanName);
+    return get(v.projectName || cleanName);
   }
 
   function defaultRunCompose(cwd, args, { onLine = () => {} } = {}) {
@@ -693,22 +725,16 @@ function createStackManager({
     create,
     action,
     openLogs,
-    listJobs: project => (project ? jobs.filter(j => j.project === project) : jobs),
     getJob: id => jobs.find(j => j.id === id) || null,
-    isBusy: project => busyStacks.has(project),
   };
 }
 
 module.exports = {
-  COMPOSE_NAMES,
-  ENV_FILE_RE,
-  NEW_STACK_RE,
   PROJECT_RE,
   parseStacksDirs,
   assertSafeDir,
   assertSafeFile,
   validateComposeYaml,
   atomicWritePreserve,
-  findComposeBin,
   createStackManager,
 };

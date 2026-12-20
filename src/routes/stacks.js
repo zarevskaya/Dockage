@@ -167,13 +167,18 @@ module.exports = router => {
   });
 
   router.get(/^\/api\/stacks\/([^/]+)\/jobs\/([a-f0-9-]{16,64})$/, async ({ send, params: [project, jobId], q }) => {
+    const clean = String(project || '');
+    if (!stacksMod.PROJECT_RE.test(clean)) return send(400, { error: 'Nom de stack invalide' });
     const node = nodeOf(q);
     if (node) {
-      try { return send(200, await agents.call(node, 'stacks.job', { jobId })); }
-      catch (e) { return failNode(send, e); }
+      try {
+        const job = await agents.call(node, 'stacks.job', { project: clean, jobId });
+        if (!job || job.project !== clean) return send(404, { error: 'Opération introuvable' });
+        return send(200, job);
+      } catch (e) { return failNode(send, e); }
     }
     const job = localStacks.getJob(jobId);
-    if (!job || job.project !== String(project || '')) return send(404, { error: 'Opération introuvable' });
+    if (!job || job.project !== clean) return send(404, { error: 'Opération introuvable' });
     send(200, job);
   });
 

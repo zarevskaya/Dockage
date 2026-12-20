@@ -276,46 +276,55 @@ function containerActions(c) {
 }
 
 function openContainerMoreMenu(anchor, c, cNode) {
+  const existing = document.querySelector('.ctxmenu.cont-menu');
   document.querySelector('.ctxmenu')?.remove();
+  if (existing && existing._anchor === anchor) {
+    anchor.setAttribute('aria-expanded', 'false');
+    return;
+  }
   const running = c.state === 'running';
   const paused = c.state === 'paused';
+  const detach = () => { document.removeEventListener('click', close); document.removeEventListener('keydown', onEsc); };
+  const closeMenu = () => { detach(); menu.remove(); anchor.setAttribute('aria-expanded', 'false'); };
   const runOp = async (label, fn) => {
-    menu.remove();
+    closeMenu();
     try { await fn(); toast(`${c.name} : ${label}`, 'ok'); await refreshOverview(); }
     catch (err) { toast(err.message, 'err', 7000); }
   };
   const item = (ic, text, cls, onclick) => h('button.ctxitem' + (cls || ''), { type: 'button', onclick }, icon(ic), text);
-  const menu = h('div.ctxmenu.glass',
-    item('logs', 'Journaux', '', () => { menu.remove(); openDrawer(c.id, 'logs', cNode); }),
-    item('search', 'Inspect JSON', '', () => { menu.remove(); openDrawer(c.id, 'inspect', cNode); }),
-    running ? item('layers', 'Console (Exec)', '', () => { menu.remove(); openDrawer(c.id, 'console', cNode); }) : null,
+  const menu = h('div.ctxmenu.cont-menu.glass',
+    item('logs', 'Journaux', '', () => { closeMenu(); openDrawer(c.id, 'logs', cNode); }),
+    item('search', 'Inspect JSON', '', () => { closeMenu(); openDrawer(c.id, 'inspect', cNode); }),
+    running ? item('layers', 'Console (Exec)', '', () => { closeMenu(); openDrawer(c.id, 'console', cNode); }) : null,
     running ? item('pause', 'Mettre en pause', '', () => runOp('mis en pause', () => api('POST', `/api/containers/${encodeURIComponent(c.id)}/pause`, {}, { node: cNode }))) : null,
     paused ? item('play', 'Reprendre', '', () => runOp('repris', () => api('POST', `/api/containers/${encodeURIComponent(c.id)}/unpause`, {}, { node: cNode }))) : null,
     item('restart', 'Recréer', '', async () => {
-      menu.remove();
+      closeMenu();
       if (!await confirmBox({ title: `Recréer ${c.name} ?`, text: 'Le conteneur sera arrêté et recréé à partir de son image locale actuelle (avec retour en arrière automatique en cas d’échec).', ok: 'Recréer' })) return;
       try { await api('POST', `/api/containers/${encodeURIComponent(c.id)}/recreate`, {}, { node: cNode }); toast(`${c.name} : recréé`, 'ok'); await refreshOverview(); }
       catch (err) { toast(err.message, 'err', 8000); }
     }),
     running || paused ? item('alert', 'Tuer (SIGKILL)', '.danger', async () => {
-      menu.remove();
+      closeMenu();
       if (!await confirmBox({ title: `Tuer ${c.name} (SIGKILL) ?`, text: 'Arrêt immédiat sans délai de grâce.', ok: 'Tuer', danger: true })) return;
       try { await api('POST', `/api/containers/${encodeURIComponent(c.id)}/kill`, { signal: 'SIGKILL' }, { node: cNode }); toast(`${c.name} : SIGKILL envoyé`, 'ok'); await refreshOverview(); }
       catch (err) { toast(err.message, 'err', 8000); }
     }) : null,
     item('x', 'Supprimer', '.danger', async () => {
-      menu.remove();
+      closeMenu();
       if (!await confirmBox({ title: `Supprimer ${c.name} ?`, text: 'Le conteneur sera supprimé définitivement (ses volumes nommés sont conservés).', ok: 'Supprimer', danger: true })) return;
       try { await api('DELETE', `/api/containers/${encodeURIComponent(c.id)}?force=1`, undefined, { node: cNode }); toast(`${c.name} : supprimé`, 'ok'); await refreshOverview(); }
       catch (err) { toast(err.message, 'err', 8000); }
     }),
   );
+  menu._anchor = anchor;
   document.body.append(menu);
+  anchor.setAttribute('aria-expanded', 'true');
   const r = anchor.getBoundingClientRect();
   menu.style.top = Math.min(window.innerHeight - menu.offsetHeight - 10, r.bottom + 6) + 'px';
   menu.style.left = Math.max(10, Math.min(window.innerWidth - menu.offsetWidth - 10, r.right - menu.offsetWidth)) + 'px';
-  const close = ev => { if (!menu.contains(ev.target)) { menu.remove(); document.removeEventListener('click', close); document.removeEventListener('keydown', onEsc); } };
-  const onEsc = ev => { if (ev.key === 'Escape') { menu.remove(); document.removeEventListener('click', close); document.removeEventListener('keydown', onEsc); } };
+  const close = ev => { if (!menu.isConnected) { detach(); return; } if (!menu.contains(ev.target)) closeMenu(); };
+  const onEsc = ev => { if (ev.key === 'Escape') closeMenu(); };
   setTimeout(() => { document.addEventListener('click', close); document.addEventListener('keydown', onEsc); }, 0);
 }
 const dotOf = c => h('span.dot.' + safeDotState(c.health === 'unhealthy' ? 'unhealthy' : c.state), { title: STATE_FR[c.state] || c.state });

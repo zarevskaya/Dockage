@@ -141,5 +141,5 @@ server.listen(PORT, async () => {
     if (cut.length) require('./notify').alert('interrupted', { title: `Mise à jour interrompue : ${cut.map(i => i.name).join(', ')}`, priority: 8,
       message: `Conteneur${cut.length > 1 ? 's' : ''} concerné${cut.length > 1 ? 's' : ''} : ${cut.map(i => i.name).join(', ')}.\nDockage s’est arrêté au milieu d’une mise à jour (coupure de courant, redémarrage…). Le service est peut-être à l’arrêt.\nOuvrez la page Conteneurs de Dockage : un bandeau propose de remettre l’ancien conteneur en place ou de garder la nouvelle version.` });
   } catch (e) { console.log(`  ATTENTION : ${e.message}`); }
-  if (process.env.NO_SCHEDULER !== '1') { scheduler.start(); require('./disks').watch(); require('./backup').watch(); }
+  if (process.env.NO_SCHEDULER !== '1') { scheduler.start(); require('./disks').watch((...a) => require('./notify').alert(...a)); require('./backup').watch(); }
 });

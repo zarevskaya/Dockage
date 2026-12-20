@@ -64,4 +64,4 @@ function record(action, target = '', ip = '', level = 'info') {
 const audit = (req, action, target = '', level = 'info') => record(action, target, clientIp(req), level);
 const recentLog = (n = 200) => log.slice(0, n);
 
-module.exports = { DATA, db, save, saveDeferred, flushDb, record, audit, flushLog, recentLog };
+module.exports = { DATA, db, save, saveDeferred, record, audit, flushLog, recentLog };

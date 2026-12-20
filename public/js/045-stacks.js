@@ -179,17 +179,20 @@ async function renderStackDetail(page, project) {
   document.addEventListener('keydown', onKeyDown);
 
   const cleanup = () => {
+    if (disposed) return;
     disposed = true;
     clearTimeout(jobTimer);
     document.removeEventListener('keydown', onKeyDown);
+    window.removeEventListener('hashchange', onHash);
     document.querySelector('.ctxmenu.stack-menu')?.remove();
     try { activeEditor?.destroy(); } catch {}
     activeEditor = null;
     try { stopLogs?.(); } catch {}
     stopLogs = null;
   };
-  const onHash = () => { cleanup(); window.removeEventListener('hashchange', onHash); };
+  const onHash = () => cleanup();
   window.addEventListener('hashchange', onHash);
+  S.pageCleanup = cleanup;
 
   const load = async () => {
     try {
@@ -635,9 +638,16 @@ async function renderStackDetail(page, project) {
           updateDirtyState();
           paintStatusBar();
           toast(deployAfter ? 'Fichiers sauvegardés — redéploiement lancé…' : 'Fichiers enregistrés (droits préservés)', 'ok');
+          const targetProject = updated?.project || s.project;
           if (deployAfter) {
-            const r = await api('POST', `/api/stacks/${encodeURIComponent(s.project)}/action`, { action: 'up' });
+            const r = await api('POST', `/api/stacks/${encodeURIComponent(targetProject)}/action`, { action: 'up' });
+            if (targetProject !== s.project) {
+              location.hash = `#/stacks/${encodeURIComponent(targetProject)}`;
+              return;
+            }
             if (r?.jobId) pollJob(r.jobId);
+          } else if (targetProject !== s.project) {
+            location.hash = `#/stacks/${encodeURIComponent(targetProject)}`;
           }
         } catch (e) {
           errBanner.hidden = false;

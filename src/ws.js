@@ -361,4 +361,4 @@ function connectWs(urlStr, { pinSha256 = '', allowInsecure = false, headers = {}
   });
 }
 
-module.exports = { WsConn, acceptUpgrade, rejectUpgrade, connectWs, computeAccept, normalizePin };
+module.exports = { acceptUpgrade, rejectUpgrade, connectWs };

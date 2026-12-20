@@ -63,4 +63,4 @@ if (SECRET_KEY && SECRET_KEY.length < 32) fatal('SECRET_KEY trop courte (32 cara
 // Dossier des données (compte, réglages, journal). DATA_DIR ne sert qu'aux tests.
 const DATA = path.resolve(env.DATA_DIR || path.join(__dirname, '..', 'data'));
 
-module.exports = { SECRET_KEY, AUTO_UPDATE_DELAY, DISK_ALERT, DISKS_PATH, STACKS_DIRS, parseStacksDirs, ALLOWED_HOSTS, DOMAIN, PROXY_ALL, PROXIES, proxyRanges, DOCKER_SOCKET, CHECK_HOURS, AUTO_UPDATE_TIME, DATA };
+module.exports = { SECRET_KEY, AUTO_UPDATE_DELAY, DISK_ALERT, DISKS_PATH, STACKS_DIRS, parseStacksDirs, ALLOWED_HOSTS, DOMAIN, PROXY_ALL, PROXIES, DOCKER_SOCKET, CHECK_HOURS, AUTO_UPDATE_TIME, DATA };

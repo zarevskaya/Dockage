@@ -644,12 +644,12 @@ code.secret{font-size:12.5px;color:var(--text);background:rgba(var(--fg-rgb),.06
 #bgfx{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
 /* Couleur personnalisée des icônes & badges + halos interface (indépendants des halos connexion) */
 :root[data-item-color]:not([data-item-color="accent"]) .tile .lbl .i,
-:root[data-item-color]:not([data-item-color="accent"]) .nav a.on .i,
-:root[data-item-color]:not([data-item-color="accent"]) .ghead .i,
+:root[data-item-color]:not([data-item-color="accent"]) .nav.on .i,
+:root[data-item-color]:not([data-item-color="accent"]) .group-head .i,
 :root[data-item-color]:not([data-item-color="accent"]) .vicon.on{color:var(--item-c)}
 :root[data-item-color]:not([data-item-color="accent"]) .cdot:not(.off):not(.sick){background:var(--item-c)}
 :root[data-ui-glow="on"] .tile.glass,:root[data-ui-glow="on"] .card.glass{box-shadow:0 0 28px -14px rgba(var(--v-rgb),.32),0 14px 34px -20px rgba(var(--sunk-rgb),.55)}
-:root[data-ui-glow="on"] .vicon.on,:root[data-ui-glow="on"] .nav a.on{box-shadow:0 0 16px -4px rgba(var(--v-rgb),.45)}
+:root[data-ui-glow="on"] .vicon.on,:root[data-ui-glow="on"] .nav.on{box-shadow:0 0 16px -4px rgba(var(--v-rgb),.45)}
 .bgpreset-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:8px;margin-top:12px}
 .bgpreset-opt{display:grid;gap:6px;padding:7px;border-radius:var(--r1);border:1px solid var(--line2);background:var(--bg2);color:var(--text);font-size:12px;font-weight:550;cursor:pointer;text-align:left}
 .bgpreset-opt:hover{border-color:var(--line3)}
@@ -908,7 +908,6 @@ a.cve-id:hover{text-decoration:underline;color:var(--c)}
 .scard-title b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .scard-path{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .scard-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px}
-.stack-op{margin-bottom:14px}
 .editor-host{width:100%;height:420px;overflow:hidden;border-radius:10px}
 .editor-host .cm-editor{height:100%}
 .inspect-pre{margin:0;padding:12px 14px;border-radius:10px;background:var(--code-bg);border:1px solid var(--line);font-size:12px;line-height:1.5;max-height:60vh;overflow:auto;white-space:pre-wrap;word-break:break-word}

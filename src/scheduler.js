@@ -119,4 +119,4 @@ cve.onChange(() => { if (started) planCve(); });
 
 const next = () => ({ check: plannedCheck, night: plannedNight });
 
-module.exports = { start, stop, nightly, nextAt, ripe, next };
+module.exports = { start, stop, nightly, ripe, next };

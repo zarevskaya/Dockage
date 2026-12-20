@@ -120,4 +120,4 @@ const pinnedLookup = addrs => (h, o, cb) => {
   const pick = (o?.family ? addrs.find(a => a.family === o.family) : null) || addrs[0];
   cb(null, pick.address, pick.family);
 };
-module.exports = { resolveTarget, pinnedLookup, isReservedIp, isPrivateIp, localHost, untrustedProxy, clientIp, isHttps, onDomain, hostAllowed, sameOrigin };
+module.exports = { resolveTarget, pinnedLookup, isReservedIp, isPrivateIp, localHost, untrustedProxy, clientIp, isHttps, hostAllowed, sameOrigin };
