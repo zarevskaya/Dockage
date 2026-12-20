@@ -136,20 +136,39 @@ function paintStacksList() {
 }
 
 async function renderStackDetail(page, project) {
-  const wrap = h('div.page', h('div.skel', { style: 'height:180px' }));
+  const wrap = h('div.page.sed-page', h('div.skel', { style: 'height:220px' }));
   page.append(wrap);
 
   let stackData = null;
   let activeEditor = null;
   let stopLogs = null;
   let jobTimer = null;
+  let activeView = 'editor'; // 'editor' | 'logs' | 'services'
   let activeFileTab = 'compose';
   let hideSecrets = true;
+  let sidebarOpen = (() => {
+    try { const v = localStorage.getItem('dockage.stackSidebar'); return v === null ? true : v === '1'; } catch { return true; }
+  })();
   let disposed = false;
+  let saveRef = null;
+  let dirtyFiles = new Set();
+
+  const onKeyDown = e => {
+    if ((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === 's') {
+      if (document.querySelector('.modal')) return;
+      if (activeView === 'editor' && saveRef) {
+        e.preventDefault();
+        saveRef(false);
+      }
+    }
+  };
+  document.addEventListener('keydown', onKeyDown);
 
   const cleanup = () => {
     disposed = true;
     clearTimeout(jobTimer);
+    document.removeEventListener('keydown', onKeyDown);
+    document.querySelector('.ctxmenu.stack-menu')?.remove();
     try { activeEditor?.destroy(); } catch {}
     activeEditor = null;
     try { stopLogs?.(); } catch {}
@@ -161,7 +180,10 @@ async function renderStackDetail(page, project) {
   const load = async () => {
     try {
       stackData = await api('GET', `/api/stacks/${encodeURIComponent(project)}`);
-      if (!disposed) draw();
+      if (!disposed) {
+        if (!stackData.hasFile || stackData.self) activeView = 'services';
+        draw();
+      }
     } catch (e) {
       if (!disposed) {
         fill(wrap,
@@ -180,9 +202,14 @@ async function renderStackDetail(page, project) {
         const j = await api('GET', `/api/stacks/${encodeURIComponent(project)}/jobs/${encodeURIComponent(jobId)}`);
         const cls = j.state === 'ok' ? 'ok' : j.state === 'err' ? 'err' : 'update';
         const lbl = j.state === 'ok' ? 'Terminé' : j.state === 'err' ? 'Échec' : 'En cours…';
-        fill(opBox, h('div.card.glass.stack-op',
-          h('div.row', h('b', `Action : ${j.op}`), h('span.chip.' + cls, lbl), h('span.spacer')),
-          h('pre.inspect-pre.mono', { style: 'max-height:220px;margin-top:8px' }, (j.lines || []).map(x => x.l).join('\n') || 'Démarrage…')));
+        fill(opBox, h('div.sed-op.glass',
+          h('div.sed-op-head',
+            h('span.dot.' + (j.state === 'ok' ? 'running' : j.state === 'err' ? 'exited' : 'restarting')),
+            h('b', `Compose ${j.op}`),
+            h('span.chip.' + cls, lbl),
+            h('span.spacer'),
+            j.state !== 'running' ? h('button.ib', { type: 'button', title: 'Fermer', onclick: () => clear(opBox) }, icon('x')) : null),
+          h('pre.sed-op-pre.mono', (j.lines || []).map(x => x.l).join('\n') || 'Démarrage…')));
         if (j.state === 'running') jobTimer = setTimeout(tick, 700);
         else {
           toast(`Stack ${project} : ${j.op} ${j.state === 'ok' ? 'réussi' : 'échoué'}`, j.state === 'ok' ? 'ok' : 'err');
@@ -208,77 +235,47 @@ async function renderStackDetail(page, project) {
     }
   };
 
+  const openActionsMenu = (anchor, s) => {
+    document.querySelector('.ctxmenu')?.remove();
+    const item = (ic, text, cls, op) => h('button.ctxitem' + (cls || ''), {
+      type: 'button',
+      onclick: () => { menu.remove(); runAction(op); },
+    }, icon(ic), text);
+    const menu = h('div.ctxmenu.stack-menu.glass',
+      !s.hasFile ? item('play', 'Démarrer', '', 'up') : null,
+      s.hasFile ? item('arrow-down', 'Pull des images', '', 'pull') : null,
+      s.hasFile ? item('update', 'Update (pull + up)', '', 'update') : null,
+      item('restart', 'Redémarrer (Restart)', '', 'restart'),
+      item('stop', 'Arrêter (Stop)', '', 'stop'),
+      s.hasFile ? item('x', 'Down (retirer la stack)', '.danger', 'down') : null);
+    document.body.append(menu);
+    const r = anchor.getBoundingClientRect();
+    menu.style.top = Math.min(window.innerHeight - menu.offsetHeight - 10, r.bottom + 6) + 'px';
+    menu.style.left = Math.max(10, Math.min(window.innerWidth - menu.offsetWidth - 10, r.right - menu.offsetWidth)) + 'px';
+    const close = ev => { if (!menu.contains(ev.target)) { menu.remove(); document.removeEventListener('click', close); document.removeEventListener('keydown', onEsc); } };
+    const onEsc = ev => { if (ev.key === 'Escape') { menu.remove(); document.removeEventListener('click', close); document.removeEventListener('keydown', onEsc); } };
+    setTimeout(() => { document.addEventListener('click', close); document.addEventListener('keydown', onEsc); }, 0);
+  };
+
   const draw = () => {
     try { activeEditor?.destroy(); } catch {}
     activeEditor = null;
     try { stopLogs?.(); } catch {}
     stopLogs = null;
+    saveRef = null;
+    dirtyFiles = new Set();
 
     const s = stackData;
-    const [lbl, cls] = STACK_STATUS_FR[s.status] || [s.status, ''];
+    const [statusLbl, statusCls] = STACK_STATUS_FR[s.status] || [s.status, ''];
     const canAct = !s.self && !s.readOnly;
+    const canEdit = canAct && s.hasFile && s.writable;
+    const hostLabel = s.nodeName || (s.nodeId === 'local' ? 'Local' : 'Local');
+    const stackPath = s.dir || s.workingDir || 'Dossier compose introuvable';
+    const statusDotState = s.status === 'running' ? 'running' : s.status === 'partial' ? 'restarting' : s.status === 'stopped' ? 'exited' : 'paused';
 
-    const acts = canAct ? [
-      h('button.btn.sm.primary', { type: 'button', onclick: () => runAction('up') }, icon('play'), 'Up / Deploy'),
-      h('button.btn.sm', { type: 'button', onclick: () => runAction('restart') }, icon('restart'), 'Restart'),
-      h('button.btn.sm', { type: 'button', onclick: () => runAction('stop') }, icon('stop'), 'Stop'),
-      s.hasFile ? h('button.btn.sm', { type: 'button', onclick: () => runAction('pull') }, icon('arrow-down'), 'Pull') : null,
-      s.hasFile ? h('button.btn.sm', { type: 'button', onclick: () => runAction('update') }, icon('update'), 'Update') : null,
-      s.hasFile ? h('button.btn.sm.danger', { type: 'button', onclick: () => runAction('down') }, icon('x'), 'Down') : null,
-    ] : [];
-
-    const tabsEl = h('div.tabs', { style: 'margin-bottom:14px' });
-    const contentEl = h('div');
-
-    const TABS = [
-      ['services', `Services (${s.totalCount})`],
-      ['editor', 'Éditeur'],
-      ['logs', 'Journaux'],
-    ];
-
-    const showTab = t => {
-      try { activeEditor?.destroy(); } catch {}
-      activeEditor = null;
-      try { stopLogs?.(); } catch {}
-      stopLogs = null;
-      fill(tabsEl, TABS.map(([k, text]) => h('button' + (k === t ? '.on' : ''), { type: 'button', onclick: () => showTab(k) }, text)));
-      clear(contentEl);
-
-      if (t === 'services') {
-        if (!s.containers.length) {
-          contentEl.append(h('div.glass.empty', icon('box', 'big'), h('h3', 'Aucun conteneur actif ou créé'), h('p', 'Cliquez sur « Up / Deploy » pour démarrer cette stack.')));
-        } else {
-          contentEl.append(h('div.card.glass', s.containers.map(c =>
-            h('div.crow', { onclick: () => openDrawer(c.id, 'apercu', s.nodeId) },
-              h('div.cname', dotOf(c), h('div', h('b', c.name), h('span.img', c.image))),
-              h('div.chips', h('span.chip', c.service), ...(c.networks || []).slice(0, 2).map(n => h('span.chip.mono', n))),
-              h('div.cactions', h('button.ib', { title: 'Journaux', onclick: e => { e.stopPropagation(); openDrawer(c.id, 'logs', s.nodeId); } }, icon('logs')),
-                c.state === 'running' && !c.self && !s.readOnly ? h('button.ib', { title: 'Console', onclick: e => { e.stopPropagation(); openDrawer(c.id, 'console', s.nodeId); } }, icon('layers')) : null)))));
-        }
-      }
-
-      if (t === 'editor') {
-        renderEditorTab(contentEl);
-      }
-
-      if (t === 'logs') {
-        stopLogs = renderStackLogsTab(contentEl, s.project, s.nodeId);
-      }
-    };
-
-    const renderEditorTab = container => {
-      if (s.self) {
-        container.append(h('div.card.glass', h('h3', icon('lock'), 'Stack protégée'),
-          h('p', 'Par sécurité, l’édition du fichier compose et du .env de Dockage ou de l’agent est désactivée depuis l’interface web.')));
-        return;
-      }
-      if (!s.hasFile) {
-        container.append(h('div.card.glass', h('h3', icon('alert'), 'Fichier compose introuvable'),
-          h('p', `Le dossier « ${s.workingDir || 'inconnu'} » n’est pas monté dans Dockage ou ne contient aucun fichier compose.`)));
-        return;
-      }
-
-      const fileDefs = [];
+    // Prépare les fichiers éditables
+    const fileDefs = [];
+    if (s.hasFile && !s.self) {
       if (s.files?.compose) fileDefs.push({ key: 'compose', name: s.files.compose.name, mode: 'yaml', content: s.files.compose.content ?? '', writable: s.files.compose.writable });
       for (const ef of s.files?.envs || []) {
         fileDefs.push({ key: ef.name, name: ef.name, mode: 'env', content: ef.content ?? '', writable: ef.writable });
@@ -286,120 +283,341 @@ async function renderStackDetail(page, project) {
       if (!fileDefs.some(f => f.name === '.env') && s.writable && !s.readOnly) {
         fileDefs.push({ key: '.env', name: '.env', mode: 'env', content: '', writable: true, isNew: true });
       }
-      const drafts = Object.fromEntries(fileDefs.map(f => [f.key, f.content]));
-      const errEl = h('p.error');
-      const editorHost = h('div.editor-host');
-      const fileTabsEl = h('div.row', { style: 'gap:6px;flex-wrap:wrap;margin-bottom:10px' });
-      let syncingEditor = false;
-      const flushActiveDraft = () => {
-        const cur = fileDefs.find(f => f.key === activeFileTab);
-        if (activeEditor && cur && !(cur.mode === 'env' && hideSecrets)) {
-          drafts[cur.key] = activeEditor.getValue();
-        }
-      };
-      const secretToggle = h('button.btn.sm', { type: 'button', onclick: () => {
-        flushActiveDraft();
-        hideSecrets = !hideSecrets;
-        paintCurrent();
-      } });
+    }
+    const originals = Object.fromEntries(fileDefs.map(f => [f.key, f.content]));
+    const drafts = Object.fromEntries(fileDefs.map(f => [f.key, f.content]));
 
-      const paintCurrent = () => {
-        const cur = fileDefs.find(f => f.key === activeFileTab) || fileDefs[0];
-        if (!cur) return;
-        activeFileTab = cur.key;
-        fill(fileTabsEl,
-          fileDefs.map(f => h('button.btn.sm' + (f.key === cur.key ? '.primary' : '.ghost'), {
+    // Éléments d'état dynamiques dans l'en-tête
+    const dirtyBadge = h('span.sed-dirty', { hidden: true }, h('span.sed-dirty-dot'), 'Modifications non enregistrées');
+    const saveDeployBtn = canEdit
+      ? h('button.btn.sm.primary', { type: 'button', onclick: () => saveRef?.(true) }, icon('play'), 'Sauvegarder & Redéployer')
+      : canAct
+        ? h('button.btn.sm.primary', { type: 'button', onclick: () => runAction('up') }, icon('play'), 'Up / Deploy')
+        : null;
+    const saveBtn = canEdit
+      ? h('button.btn.sm', { type: 'button', disabled: true, title: 'Enregistrer (Ctrl+S)', onclick: () => saveRef?.(false) }, icon('check'), 'Sauvegarder')
+      : null;
+    const moreBtn = canAct
+      ? h('button.btn.sm', { type: 'button', title: 'Actions sur la stack', onclick: e => { e.stopPropagation(); openActionsMenu(e.currentTarget, s); } }, icon('menu'), 'Actions')
+      : null;
+
+    const header = h('header.sed-header.glass',
+      h('div.sed-head-left',
+        h('a.ib.sed-back', { href: '#/stacks', title: 'Retour aux stacks', 'aria-label': 'Retour aux stacks' }, icon('x')),
+        h('div.sed-title-wrap',
+          h('div.sed-title-row',
+            h('h1', s.project),
+            h('span.chip.' + statusCls, h('span.dot.' + statusDotState, { style: 'width:7px;height:7px' }), statusLbl),
+            s.self ? h('span.chip.auto', icon('lock'), 'Protégée') : null,
+            s.hasFile && !s.writable && !s.self ? h('span.chip.warn', icon('lock'), 'Lecture seule') : null,
+            dirtyBadge),
+          h('div.sed-meta-row',
+            h('span.sed-host', icon('server'), hostLabel),
+            h('span.sed-sep', '·'),
+            h('span.sed-path.mono', { title: stackPath }, stackPath),
+            s.dir || s.workingDir ? h('button.sed-copy', {
+              type: 'button',
+              title: 'Copier le chemin',
+              'aria-label': 'Copier le chemin',
+              onclick: async () => {
+                try { await navigator.clipboard.writeText(stackPath); toast('Chemin copié', 'ok'); }
+                catch { toast('Copie impossible', 'err'); }
+              },
+            }, icon('logs')) : null))),
+      h('div.sed-head-acts', saveBtn, saveDeployBtn, moreBtn));
+
+    // Barre latérale repliable des services (contexte persistant sur desktop)
+    const sidebar = h('aside.sed-sidebar.glass', { hidden: !sidebarOpen },
+      h('div.sed-side-head',
+        h('span', `Services (${s.totalCount})`),
+        h('button.ib', { type: 'button', title: 'Replier le panneau', onclick: () => toggleSidebar() }, icon('x'))),
+      s.containers.length
+        ? h('div.sed-side-list', s.containers.map(c =>
+            h('div.sed-svc', { onclick: () => openDrawer(c.id, 'apercu', s.nodeId), title: `Ouvrir ${c.name}` },
+              h('div.sed-svc-top',
+                dotOf(c),
+                h('b', c.service || c.name),
+                h('span.spacer'),
+                h('div.sed-svc-acts',
+                  h('button.ib', { title: 'Journaux', onclick: e => { e.stopPropagation(); openDrawer(c.id, 'logs', s.nodeId); } }, icon('logs')),
+                  c.state === 'running' && !c.self && !s.readOnly ? h('button.ib', { title: 'Console', onclick: e => { e.stopPropagation(); openDrawer(c.id, 'console', s.nodeId); } }, icon('layers')) : null)),
+              h('div.sed-svc-img.mono', { title: c.image }, c.image),
+              c.ports?.length ? h('div.sed-svc-ports', c.ports.slice(0, 3).map(p => h('span.chip.mono', `${p.public}→${p.private}`))) : null)))
+        : h('div.sed-side-empty', icon('box'), h('span', 'Aucun conteneur créé')));
+
+    const toggleSidebar = () => {
+      sidebarOpen = !sidebarOpen;
+      try { localStorage.setItem('dockage.stackSidebar', sidebarOpen ? '1' : '0'); } catch {}
+      sidebar.hidden = !sidebarOpen;
+      paintToolbar();
+    };
+
+    const workspace = h('div.sed-workspace');
+    const mainPane = h('div.sed-main.glass');
+    const toolbar = h('div.sed-toolbar');
+    const bodyPane = h('div.sed-body');
+    const statusBar = h('div.sed-statusbar');
+    mainPane.append(toolbar, bodyPane, statusBar);
+    workspace.append(mainPane, sidebar);
+
+    let syncingEditor = false;
+    let yamlValidation = { ok: true, services: s.services || [] };
+
+    const updateDirtyState = () => {
+      dirtyFiles = new Set();
+      for (const f of fileDefs) {
+        if ((drafts[f.key] ?? '') !== (originals[f.key] ?? '')) dirtyFiles.add(f.key);
+      }
+      const hasDirty = dirtyFiles.size > 0;
+      dirtyBadge.hidden = !hasDirty;
+      if (saveBtn) saveBtn.disabled = !hasDirty || !yamlValidation.ok;
+      if (saveDeployBtn && canEdit) saveDeployBtn.disabled = !yamlValidation.ok;
+      // Met à jour les pastilles sur les onglets de fichiers
+      for (const btn of toolbar.querySelectorAll('[data-fkey]')) {
+        const dot = btn.querySelector('.sed-tab-dot');
+        if (dot) dot.hidden = !dirtyFiles.has(btn.dataset.fkey);
+      }
+    };
+
+    const flushActiveDraft = () => {
+      const cur = fileDefs.find(f => f.key === activeFileTab);
+      if (activeEditor && cur && !(cur.mode === 'env' && hideSecrets)) {
+        drafts[cur.key] = activeEditor.getValue();
+      }
+    };
+
+    const paintStatusBar = () => {
+      if (activeView !== 'editor' || !fileDefs.length) {
+        statusBar.hidden = true;
+        return;
+      }
+      statusBar.hidden = false;
+      const cur = fileDefs.find(f => f.key === activeFileTab) || fileDefs[0];
+      const text = drafts[cur.key] ?? '';
+      const lines = text ? text.split('\n').length : 0;
+      const isMasked = cur.mode === 'env' && hideSecrets;
+      const valEl = cur.mode === 'yaml'
+        ? (yamlValidation.ok
+            ? h('span.sed-st.ok', icon('check'), `YAML valide${yamlValidation.services?.length ? ` · ${yamlValidation.services.length} service${yamlValidation.services.length > 1 ? 's' : ''}` : ''}`)
+            : h('span.sed-st.err', icon('alert'), yamlValidation.error))
+        : (isMasked
+            ? h('span.sed-st.warn', icon('lock'), 'Valeurs sensibles masquées (lecture seule)')
+            : h('span.sed-st.ok', icon('check'), 'Édition .env active'));
+      fill(statusBar,
+        h('span.sed-st-lang.mono', cur.mode === 'yaml' ? 'YAML' : 'ENV'),
+        valEl,
+        !cur.writable ? h('span.sed-st.warn', icon('lock'), 'Lecture seule') : null,
+        h('span.spacer'),
+        h('span.sed-st.faint.mono', `${lines} ligne${lines > 1 ? 's' : ''}`),
+        h('span.sed-st.faint', 'UTF-8'),
+        canEdit ? h('span.sed-st.faint.sed-kbd', 'Ctrl+S') : null);
+    };
+
+    const paintToolbar = () => {
+      const fileButtons = fileDefs.map(f => {
+        const isOn = activeView === 'editor' && f.key === activeFileTab;
+        const label = f.isNew && !drafts[f.key] ? '+ .env' : f.name;
+        return h('button.sed-tab' + (isOn ? '.on' : ''), {
+          type: 'button',
+          'data-fkey': f.key,
+          onclick: () => {
+            if (activeView === 'editor') flushActiveDraft();
+            activeFileTab = f.key;
+            showView('editor');
+          },
+        },
+          h('span.sed-ftag.' + (f.mode === 'yaml' ? 'yaml' : 'env'), f.mode === 'yaml' ? 'Y' : 'E'),
+          h('span.mono', label),
+          h('span.sed-tab-dot', { hidden: !dirtyFiles.has(f.key) }));
+      });
+
+      const cur = fileDefs.find(f => f.key === activeFileTab);
+      const showSecretToggle = activeView === 'editor' && cur && cur.mode === 'env';
+
+      fill(toolbar,
+        h('div.sed-tabs',
+          ...fileButtons,
+          !fileDefs.length ? h('button.sed-tab' + (activeView === 'services' ? '.on' : ''), { type: 'button', onclick: () => showView('services') }, icon('box'), `Services (${s.totalCount})`) : null,
+          h('button.sed-tab' + (activeView === 'logs' ? '.on' : ''), { type: 'button', onclick: () => { if (activeView === 'editor') flushActiveDraft(); showView('logs'); } }, icon('logs'), 'Journaux')),
+        h('span.spacer'),
+        h('div.sed-tool-right',
+          showSecretToggle ? h('button.btn.sm' + (hideSecrets ? '.primary' : ''), {
             type: 'button',
             onclick: () => {
               flushActiveDraft();
-              activeFileTab = f.key;
-              paintCurrent();
+              hideSecrets = !hideSecrets;
+              mountEditor();
             },
-          }, f.isNew && !drafts[f.key] ? '+ .env' : f.name)),
-          h('span.spacer'),
-          cur.mode === 'env' ? fill(secretToggle, icon('lock'), hideSecrets ? 'Afficher secrets' : 'Masquer secrets') : null);
+          }, icon('lock'), hideSecrets ? 'Afficher les secrets' : 'Masquer les secrets') : null,
+          h('button.btn.sm.ghost.sed-side-toggle', {
+            type: 'button',
+            title: sidebarOpen ? 'Masquer les services' : 'Afficher les services',
+            onclick: toggleSidebar,
+          }, icon('layers'), `${s.totalCount}`)));
+    };
 
-        const isMasked = cur.mode === 'env' && hideSecrets;
-        const textToShow = isMasked ? maskSensitiveEnvText(drafts[cur.key]) : drafts[cur.key];
-        const ro = !cur.writable || s.readOnly || isMasked;
-        errEl.textContent = isMasked ? 'Mode lecture masquée : cliquez sur « Afficher secrets » pour éditer ce fichier .env.' : '';
+    const errBanner = h('div.sed-err', { hidden: true });
 
-        loadScriptOnce('/vendor/codemirror.js').then(() => {
-          if (disposed || !editorHost.isConnected) return;
-          if (!activeEditor) {
-            clear(editorHost);
-            activeEditor = window.DockageEditor.createEditor(editorHost, {
-              value: textToShow,
-              mode: cur.mode,
-              readOnly: ro,
-              onChange: val => {
-                if (syncingEditor) return;
-                const live = fileDefs.find(f => f.key === activeFileTab);
-                if (!live || (live.mode === 'env' && hideSecrets)) return;
-                drafts[live.key] = val;
-                if (live.mode === 'yaml') {
-                  const v = window.DockageEditor.validateYaml(val);
-                  errEl.textContent = v.ok ? '' : v.error;
-                }
-              },
-            });
-          } else {
-            syncingEditor = true;
-            try {
-              activeEditor.setMode(cur.mode);
-              activeEditor.setReadOnly(ro);
-              activeEditor.setValue(textToShow);
-            } finally {
-              syncingEditor = false;
-            }
-          }
-        }).catch(e => { errEl.textContent = e.message; });
-      };
+    const mountEditor = () => {
+      if (s.self) {
+        fill(bodyPane, h('div.sed-empty-pane', icon('lock', 'big'), h('h3', 'Stack protégée'),
+          h('p', 'Par sécurité, l’édition du fichier compose et du .env de Dockage ou de l’agent est désactivée depuis l’interface web.')));
+        paintToolbar();
+        paintStatusBar();
+        return;
+      }
+      if (!s.hasFile || !fileDefs.length) {
+        fill(bodyPane, h('div.sed-empty-pane', icon('alert', 'big'), h('h3', 'Fichier compose introuvable'),
+          h('p', `Le dossier « ${s.workingDir || 'inconnu'} » n’est pas monté dans Dockage ou ne contient aucun fichier compose.`)));
+        paintToolbar();
+        paintStatusBar();
+        return;
+      }
 
-      const save = async deployAfter => {
-        flushActiveDraft();
+      const cur = fileDefs.find(f => f.key === activeFileTab) || fileDefs[0];
+      activeFileTab = cur.key;
+      const isMasked = cur.mode === 'env' && hideSecrets;
+      const textToShow = isMasked ? maskSensitiveEnvText(drafts[cur.key]) : drafts[cur.key];
+      const ro = !cur.writable || s.readOnly || isMasked;
+
+      const editorHost = bodyPane.querySelector('.sed-cm-host') || h('div.sed-cm-host');
+      if (!editorHost.isConnected) {
+        fill(bodyPane, errBanner, editorHost);
+      }
+
+      if (!s.writable && cur.key === 'compose') {
+        errBanner.hidden = false;
+        errBanner.textContent = 'Dossier ou fichier en lecture seule pour l’utilisateur de Dockage (vérifiez PUID/PGID et le montage :rw).';
+      } else {
+        errBanner.hidden = true;
+        errBanner.textContent = '';
+      }
+
+      paintToolbar();
+      paintStatusBar();
+
+      loadScriptOnce('/vendor/codemirror.js').then(() => {
+        if (disposed || !editorHost.isConnected) return;
         const composeDef = fileDefs.find(f => f.key === 'compose');
-        if (composeDef && window.DockageEditor) {
-          const v = window.DockageEditor.validateYaml(drafts.compose);
-          if (!v.ok) { errEl.textContent = v.error; toast(v.error, 'err'); return; }
+        if (composeDef) yamlValidation = window.DockageEditor.validateYaml(drafts.compose);
+        if (!activeEditor) {
+          clear(editorHost);
+          activeEditor = window.DockageEditor.createEditor(editorHost, {
+            value: textToShow,
+            mode: cur.mode,
+            readOnly: ro,
+            onChange: val => {
+              if (syncingEditor) return;
+              const live = fileDefs.find(f => f.key === activeFileTab);
+              if (!live || (live.mode === 'env' && hideSecrets)) return;
+              drafts[live.key] = val;
+              if (live.mode === 'yaml') {
+                yamlValidation = window.DockageEditor.validateYaml(val);
+              }
+              updateDirtyState();
+              paintStatusBar();
+            },
+          });
+        } else {
+          syncingEditor = true;
+          try {
+            activeEditor.setMode(cur.mode);
+            activeEditor.setReadOnly(ro);
+            activeEditor.setValue(textToShow);
+          } finally {
+            syncingEditor = false;
+          }
         }
-        const envsPayload = fileDefs
-          .filter(f => f.mode === 'env' && (!f.isNew || drafts[f.key].length > 0))
-          .map(f => ({ name: f.name, content: drafts[f.key] }));
+        updateDirtyState();
+        paintStatusBar();
+      }).catch(e => {
+        errBanner.hidden = false;
+        errBanner.textContent = e.message;
+      });
+    };
+
+    const showView = v => {
+      if (v !== 'editor') {
+        try { activeEditor?.destroy(); } catch {}
+        activeEditor = null;
+      }
+      if (v !== 'logs') {
+        try { stopLogs?.(); } catch {}
+        stopLogs = null;
+      }
+      activeView = v;
+      paintToolbar();
+      if (v === 'editor') {
+        mountEditor();
+      } else if (v === 'logs') {
+        errBanner.hidden = true;
+        clear(bodyPane);
+        const logWrap = h('div.sed-log-pane');
+        bodyPane.append(logWrap);
+        stopLogs = renderStackLogsTab(logWrap, s.project, s.nodeId);
+        paintStatusBar();
+      } else if (v === 'services') {
+        clear(bodyPane);
+        if (!s.containers.length) {
+          bodyPane.append(h('div.sed-empty-pane', icon('box', 'big'), h('h3', 'Aucun conteneur actif ou créé'), h('p', 'Cliquez sur « Up / Deploy » pour démarrer cette stack.')));
+        } else {
+          bodyPane.append(h('div.sed-services-list', s.containers.map(c =>
+            h('div.crow', { onclick: () => openDrawer(c.id, 'apercu', s.nodeId) },
+              h('div.cname', dotOf(c), h('div', h('b', c.name), h('span.img', c.image))),
+              h('div.chips', h('span.chip', c.service), ...(c.networks || []).slice(0, 2).map(n => h('span.chip.mono', n))),
+              h('div.cactions', h('button.ib', { title: 'Journaux', onclick: e => { e.stopPropagation(); openDrawer(c.id, 'logs', s.nodeId); } }, icon('logs')),
+                c.state === 'running' && !c.self && !s.readOnly ? h('button.ib', { title: 'Console', onclick: e => { e.stopPropagation(); openDrawer(c.id, 'console', s.nodeId); } }, icon('layers')) : null)))));
+        }
+        paintStatusBar();
+      }
+    };
+
+    saveRef = async deployAfter => {
+      if (!canEdit) return;
+      flushActiveDraft();
+      const composeDef = fileDefs.find(f => f.key === 'compose');
+      if (composeDef && window.DockageEditor) {
+        yamlValidation = window.DockageEditor.validateYaml(drafts.compose);
+        if (!yamlValidation.ok) {
+          errBanner.hidden = false;
+          errBanner.textContent = yamlValidation.error;
+          paintStatusBar();
+          toast(yamlValidation.error, 'err');
+          return;
+        }
+      }
+      errBanner.hidden = true;
+      const envsPayload = fileDefs
+        .filter(f => f.mode === 'env' && (!f.isNew || drafts[f.key].length > 0))
+        .map(f => ({ name: f.name, content: drafts[f.key] }));
+      const targetBtn = deployAfter ? saveDeployBtn : saveBtn;
+      await busy(targetBtn, async () => {
         try {
-          stackData = await api('PUT', `/api/stacks/${encodeURIComponent(s.project)}/files`, {
+          const updated = await api('PUT', `/api/stacks/${encodeURIComponent(s.project)}/files`, {
             composeFile: composeDef?.name,
             composeContent: drafts.compose,
             envs: envsPayload,
           });
-          toast('Fichiers enregistrés (droits préservés)', 'ok');
+          stackData = updated;
+          for (const f of fileDefs) originals[f.key] = drafts[f.key];
+          updateDirtyState();
+          paintStatusBar();
+          toast(deployAfter ? 'Fichiers sauvegardés — redéploiement lancé…' : 'Fichiers enregistrés (droits préservés)', 'ok');
           if (deployAfter) {
             const r = await api('POST', `/api/stacks/${encodeURIComponent(s.project)}/action`, { action: 'up' });
             if (r?.jobId) pollJob(r.jobId);
           }
         } catch (e) {
-          errEl.textContent = e.message;
+          errBanner.hidden = false;
+          errBanner.textContent = e.message;
           toast(e.message, 'err', 8000);
         }
-      };
-
-      const permWarn = !s.writable ? h('p.error', { style: 'margin-bottom:10px' }, 'Dossier ou fichier en lecture seule pour l’utilisateur de Dockage (vérifiez PUID/PGID et le montage :rw).') : null;
-      const bar = h('div.row', { style: 'margin-top:12px;gap:8px;flex-wrap:wrap' },
-        s.writable && !s.readOnly ? h('button.btn', { type: 'button', onclick: () => save(false) }, icon('check'), 'Sauvegarder') : null,
-        s.writable && !s.readOnly ? h('button.btn.primary', { type: 'button', onclick: () => save(true) }, icon('play'), 'Sauvegarder & Redéployer') : null);
-      container.append(h('div.card.glass', permWarn, fileTabsEl, editorHost, errEl, bar));
-      paintCurrent();
+      });
     };
 
-    fill(wrap,
-      pageHead(s.project, h('span.mono', `${lbl} · ${s.dir || s.workingDir || 'orpheline'}`),
-        h('a.btn.sm.ghost', { href: '#/stacks' }, '← Stacks'),
-        ...acts),
-      opBox,
-      tabsEl,
-      contentEl);
+    fill(wrap, header, opBox, workspace);
     if (s.activeJob?.id && s.activeJob.state === 'running') pollJob(s.activeJob.id);
-    showTab('services');
+    showView(activeView);
   };
 
   load();

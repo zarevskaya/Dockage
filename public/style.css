@@ -901,14 +901,125 @@ a.cve-id:hover{text-decoration:underline;color:var(--c)}
 .stack-op{margin-bottom:14px}
 .editor-host{width:100%;height:420px;overflow:hidden;border-radius:10px}
 .editor-host .cm-editor{height:100%}
-.inspect-pre{margin:0;padding:12px 14px;border-radius:10px;background:rgba(6,7,12,.72);border:1px solid var(--line,rgba(255,255,255,.08));font-size:12px;line-height:1.5;max-height:60vh;overflow:auto;white-space:pre-wrap;word-break:break-word}
-.term-host{width:100%;height:420px;border-radius:10px;overflow:hidden;background:#090b12;border:1px solid var(--line,rgba(255,255,255,.08));padding:6px}
+.inspect-pre{margin:0;padding:12px 14px;border-radius:10px;background:var(--code-bg);border:1px solid var(--line);font-size:12px;line-height:1.5;max-height:60vh;overflow:auto;white-space:pre-wrap;word-break:break-word}
+.term-host{width:100%;height:420px;border-radius:10px;overflow:hidden;background:#090b12;border:1px solid var(--line);padding:6px}
 .svc-tag{display:inline-block;margin-right:8px;font-weight:600;font-size:11.5px;min-width:56px}
 .tag-link{border:0;cursor:pointer;font-family:inherit;font-size:inherit}
-.tag-link:hover{border-color:rgba(139,123,255,.5);color:var(--text)}
-.danger-txt{color:#ff7b7b}
-.ctxmenu{position:fixed;z-index:999;min-width:190px;padding:6px;border-radius:12px;display:flex;flex-direction:column;gap:2px;box-shadow:0 18px 42px rgba(0,0,0,.45)}
+.tag-link:hover{border-color:rgba(var(--v-rgb),.5);color:var(--text)}
+.danger-txt{color:var(--err-text)}
+.ctxmenu{position:fixed;z-index:999;min-width:200px;padding:6px;border-radius:12px;display:flex;flex-direction:column;gap:2px;box-shadow:0 18px 42px rgba(0,0,0,.45)}
 .ctxitem{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:0;background:transparent;color:inherit;padding:8px 10px;border-radius:8px;cursor:pointer;font-size:13px}
-.ctxitem:hover{background:rgba(255,255,255,.08)}
-.ctxitem.danger{color:#ff7b7b}
-.ctxitem.danger:hover{background:rgba(255,95,95,.14)}
+.ctxitem:hover{background:rgba(var(--fg-rgb),.08)}
+.ctxitem.danger{color:var(--err-text)}
+.ctxitem.danger:hover{background:rgba(248,113,113,.14)}
+
+/* ---------- Éditeur de Stack moderne (façon Arcane / VS Code / Linear) ---------- */
+:root{
+  --cm-bg:var(--code-bg);
+  --cm-fg:var(--code-text);
+  --cm-gutter:rgba(var(--panel-rgb),.88);
+  --cm-key:#7cc7ff;
+  --cm-str:#9be9a8;
+  --cm-num:#f7b955;
+  --cm-kw:#c4a7ff;
+  --cm-cmt:#7c8498;
+  --cm-op:#94a3b8;
+}
+:root[data-mode="light"]{
+  --cm-key:#0550ae;
+  --cm-str:#116329;
+  --cm-num:#953800;
+  --cm-kw:#6639ba;
+  --cm-cmt:#6e7781;
+  --cm-op:#57606a;
+}
+
+.sed-page{display:flex;flex-direction:column;gap:12px;height:calc(100vh - 48px);min-height:540px}
+.sed-header{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 16px;border-radius:var(--r2);flex-wrap:wrap;flex:none}
+.sed-head-left{display:flex;align-items:center;gap:12px;min-width:0;flex:1}
+.sed-back{width:34px;height:34px;border-radius:9px;border:1px solid var(--line);background:rgba(var(--fg-rgb),.03);flex:none}
+.sed-back:hover{background:rgba(var(--fg-rgb),.08);color:var(--text)}
+.sed-title-wrap{display:flex;flex-direction:column;gap:3px;min-width:0}
+.sed-title-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sed-title-row h1{font-size:20px;font-weight:700;letter-spacing:-.03em;line-height:1.15;margin:0}
+.sed-meta-row{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--text2);min-width:0}
+.sed-host{display:inline-flex;align-items:center;gap:5px;font-weight:550;color:var(--text2);white-space:nowrap}
+.sed-host .i{width:13px;height:13px;color:var(--text3)}
+.sed-sep{color:var(--text3)}
+.sed-path{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text3);font-size:12px}
+.sed-copy{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:6px;color:var(--text3);flex:none}
+.sed-copy:hover{background:rgba(var(--fg-rgb),.08);color:var(--text)}
+.sed-copy .i{width:13px;height:13px}
+.sed-dirty{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;color:var(--warn-text);background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.32);padding:2px 9px;border-radius:99px}
+.sed-dirty-dot{width:6px;height:6px;border-radius:50%;background:var(--warn);box-shadow:0 0 8px var(--warn)}
+.sed-head-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:none}
+.sed-head-acts .btn:disabled{opacity:.45;cursor:not-allowed}
+
+.sed-op{border-radius:var(--r2);padding:10px 14px;flex:none;border-color:rgba(var(--v-rgb),.3)}
+.sed-op-head{display:flex;align-items:center;gap:8px;margin-bottom:6px;font-size:13px}
+.sed-op-pre{margin:0;padding:8px 10px;border-radius:8px;background:var(--code-bg);border:1px solid var(--line);font-size:11.5px;line-height:1.45;max-height:160px;overflow:auto;white-space:pre-wrap;word-break:break-word}
+
+.sed-workspace{display:flex;gap:12px;flex:1;min-height:0}
+.sed-main{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;border-radius:var(--r2);overflow:hidden}
+.sed-toolbar{display:flex;align-items:center;gap:8px;padding:0 10px 0 6px;min-height:42px;border-bottom:1px solid var(--line);background:rgba(var(--sunk-rgb),.18);flex:none}
+.sed-tabs{display:flex;align-items:stretch;gap:2px;overflow-x:auto;scrollbar-width:none;height:42px}
+.sed-tabs::-webkit-scrollbar{display:none}
+.sed-tab{position:relative;display:inline-flex;align-items:center;gap:7px;padding:0 13px;font-size:12.5px;font-weight:520;color:var(--text2);border-bottom:2px solid transparent;white-space:nowrap;flex:none;transition:background .15s,color .15s}
+.sed-tab:hover{color:var(--text);background:rgba(var(--fg-rgb),.04)}
+.sed-tab.on{color:var(--text);border-bottom-color:var(--v);background:rgba(var(--v-rgb),.08)}
+.sed-tab .i{width:14px;height:14px;color:var(--text3)}
+.sed-tab.on .i{color:var(--v)}
+.sed-ftag{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:4px;font:700 10px var(--mono)}
+.sed-ftag.yaml{background:rgba(var(--c-rgb),.16);color:var(--c-text)}
+.sed-ftag.env{background:rgba(251,191,36,.16);color:var(--warn-text)}
+.sed-tab-dot{width:7px;height:7px;border-radius:50%;background:var(--warn)}
+.sed-tool-right{display:flex;align-items:center;gap:6px;flex:none}
+.sed-side-toggle{display:inline-flex;align-items:center;gap:5px}
+
+.sed-body{position:relative;display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden}
+.sed-err{padding:8px 14px;font-size:12.5px;color:var(--err-text);background:rgba(248,113,113,.1);border-bottom:1px solid rgba(248,113,113,.25);flex:none}
+.sed-cm-host{flex:1;min-height:0;overflow:hidden}
+.sed-cm-host .cm-editor{height:100%!important;border:0!important;border-radius:0!important;background:var(--cm-bg)!important}
+.sed-cm-host .cm-scroller{font-family:var(--mono)!important;font-size:13px!important;line-height:1.6!important}
+.sed-cm-host .cm-content{padding:12px 0!important;background-image:repeating-linear-gradient(to right,transparent 0,transparent calc(2ch - 1px),rgba(var(--fg-rgb),.045) calc(2ch - 1px),rgba(var(--fg-rgb),.045) 2ch);background-origin:content-box;background-clip:content-box}
+.sed-cm-host .cm-gutters{background:var(--cm-gutter)!important;border-right:1px solid var(--line)!important;color:var(--text3)!important}
+.sed-cm-host .cm-activeLine{background:rgba(var(--v-rgb),.08)!important}
+.sed-cm-host .cm-activeLineGutter{background:rgba(var(--v-rgb),.14)!important;color:var(--text)!important}
+
+.sed-statusbar{display:flex;align-items:center;gap:14px;padding:5px 14px;font-size:11.5px;border-top:1px solid var(--line);background:rgba(var(--sunk-rgb),.22);flex:none;flex-wrap:wrap}
+.sed-st{display:inline-flex;align-items:center;gap:5px}
+.sed-st .i{width:13px;height:13px}
+.sed-st.ok{color:var(--ok-text)}
+.sed-st.err{color:var(--err-text)}
+.sed-st.warn{color:var(--warn-text)}
+.sed-st-lang{font-weight:650;font-size:10.5px;letter-spacing:.05em;padding:1px 6px;border-radius:4px;background:rgba(var(--v-rgb),.14);color:var(--v-text)}
+.sed-kbd{padding:0 5px;border-radius:4px;border:1px solid var(--line2);font-family:var(--mono);font-size:10.5px}
+
+.sed-empty-pane{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:40px 24px;text-align:center;flex:1;color:var(--text2)}
+.sed-empty-pane .i.big{width:32px;height:32px;color:var(--text3);margin-bottom:4px}
+.sed-log-pane{display:flex;flex-direction:column;flex:1;min-height:0;padding:12px}
+.sed-log-pane .card.glass{display:flex;flex-direction:column;flex:1;min-height:0;padding:0;border:0;background:transparent;box-shadow:none}
+.sed-log-pane .logs{flex:1;height:auto;min-height:200px}
+.sed-services-list{flex:1;overflow:auto}
+
+.sed-sidebar{width:270px;flex:none;display:flex;flex-direction:column;border-radius:var(--r2);overflow:hidden}
+.sed-side-head{display:flex;align-items:center;justify-content:space-between;padding:10px 12px 10px 14px;font-size:12px;font-weight:650;text-transform:uppercase;letter-spacing:.06em;color:var(--text3);border-bottom:1px solid var(--line);flex:none}
+.sed-side-list{flex:1;overflow:auto;padding:8px;display:flex;flex-direction:column;gap:6px}
+.sed-svc{padding:9px 10px;border-radius:10px;border:1px solid var(--line);background:rgba(var(--fg-rgb),.02);cursor:pointer;display:flex;flex-direction:column;gap:4px;transition:background .12s,border-color .15s}
+.sed-svc:hover{background:rgba(var(--v-rgb),.07);border-color:rgba(var(--v-rgb),.3)}
+.sed-svc-top{display:flex;align-items:center;gap:7px;font-size:13px}
+.sed-svc-top b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sed-svc-acts{display:flex;gap:2px}
+.sed-svc-acts .ib{width:24px;height:24px}
+.sed-svc-acts .i{width:13px;height:13px}
+.sed-svc-img{font-size:11px;color:var(--text3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sed-svc-ports{display:flex;gap:4px;flex-wrap:wrap;margin-top:2px}
+.sed-svc-ports .chip{font-size:10.5px;padding:1px 6px}
+.sed-side-empty{display:flex;align-items:center;justify-content:center;gap:8px;padding:28px 14px;font-size:12.5px;color:var(--text3)}
+
+@media (max-width:960px){
+  .sed-page{height:auto;min-height:0}
+  .sed-workspace{flex-direction:column}
+  .sed-sidebar{width:100%;max-height:240px}
+  .sed-cm-host{min-height:380px}
+}
