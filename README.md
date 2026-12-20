@@ -124,9 +124,13 @@ Après le 1er démarrage, l'identité Ed25519 est sauvée dans `./agent-data/` :
 
 ### Analyse CVE (Trivy) en timeout DNS (`lookup … i/o timeout`)
 
-Si le serveur héberge son propre DNS local (AdGuard Home, Pi-hole…) ou si un pare-feu bloque le réseau `docker0` (`172.17.0.0/16`), le conteneur éphémère Trivy peut ne pas atteindre le DNS de l'hôte.
+Si le serveur héberge son propre DNS local (AdGuard Home, Pi-hole, Technitium…) ou si un pare-feu bloque le réseau `docker0` (`172.17.0.0/16`), le conteneur éphémère Trivy peut ne pas atteindre le DNS de l'hôte.
 
 - **Côté AdGuard Home** — Dans *Paramètres DNS › Contrôle d'accès*, ajoutez `172.16.0.0/12` aux clients autorisés, et vérifiez qu'AdGuard écoute sur `0.0.0.0` (ou en `network_mode: host` s'il tourne dans Docker).
+
+- **Côté Pi-hole** — Dans *Settings › DNS › Interface settings*, sélectionnez **Permit all origins** (les bridges Docker étant dans un sous-réseau différent du LAN, le mode *Allow only local requests* rejette leurs requêtes), et vérifiez que le port 53 reste bloqué côté Internet.
+
+- **Côté Technitium DNS** — Dans *Settings › General*, vérifiez que *DNS Server Local End Points* inclut `0.0.0.0:53`, et dans *Settings › Recursion*, vérifiez que l'option est sur **Allow Recursion Only For Private Networks** (ou ajoutez `172.16.0.0/12` dans *Recursion Network ACL* si vous utilisez une ACL personnalisée).
 
 - **Côté pare-feu (UFW)** — Autorisez les réseaux Docker à interroger le port 53 de l'hôte (`sudo ufw allow from 172.16.0.0/12 to any port 53`).
 
