@@ -126,6 +126,11 @@ code,.mono{font-family:var(--mono);font-size:12.5px}
   transition:border-color .15s,box-shadow .15s,background .15s}
 .input:hover{border-color:var(--line3)}
 .input:focus{border-color:rgba(var(--v-rgb),.7);box-shadow:0 0 0 4px rgba(var(--v-rgb),.15);background:rgba(var(--sunk-rgb),.5)}
+select.input{appearance:none;-webkit-appearance:none;cursor:pointer;padding-right:32px;background-color:var(--bg1);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16' fill='none' stroke='%239aa0b4' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;background-size:12px 12px}
+select.input:focus{background-color:var(--bg1)}
+:root[data-mode="light"] select.input{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16' fill='none' stroke='%234b4b5c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E")}
+select.input option,select.input optgroup{background-color:var(--bg1);color:var(--text)}
+select.input option:checked{background-color:rgba(var(--v-rgb),.22);color:var(--text)}
 .input.code{font-family:var(--mono);letter-spacing:.12em;text-transform:uppercase;text-align:center;font-size:16px}
 
 /* Cartes « verre » */
@@ -979,7 +984,7 @@ a.cve-id:hover{text-decoration:underline;color:var(--c)}
 .sed-ftag.env{background:rgba(251,191,36,.16);color:var(--warn-text)}
 .sed-tab-dot{width:7px;height:7px;border-radius:50%;background:var(--warn)}
 .sed-tool-right{display:flex;align-items:center;gap:6px;flex:none}
-.sed-bg-sel{height:30px;padding:0 24px 0 9px;border-radius:8px;font-size:12px;width:auto;background-color:rgba(var(--fg-rgb),.04);border:1px solid var(--line);color:var(--text2);cursor:pointer}
+.sed-bg-sel{height:30px;padding:0 28px 0 9px;border-radius:8px;font-size:12px;width:auto;background-color:var(--bg1);border:1px solid var(--line);color:var(--text2);cursor:pointer;background-position:right 8px center}
 .sed-bg-sel:hover{color:var(--text);border-color:var(--line2)}
 .sed-side-toggle{display:inline-flex;align-items:center;gap:5px}
 

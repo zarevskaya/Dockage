@@ -20,6 +20,8 @@
   } catch (e) {}
   document.documentElement.dataset.theme = theme;
   document.documentElement.dataset.mode = mode;
+  var metaCs = typeof document.querySelector === 'function' ? document.querySelector('meta[name="color-scheme"]') : null;
+  if (metaCs) metaCs.content = mode;
   document.documentElement.dataset.bg = bg;
   document.documentElement.dataset.surface = surface;
   document.documentElement.dataset.bgPreset = bgPreset;

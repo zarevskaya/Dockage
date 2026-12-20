@@ -250,10 +250,15 @@ async function renderStackDetail(page, project) {
   };
 
   const openActionsMenu = (anchor, s) => {
+    const existing = document.querySelector('.ctxmenu.stack-menu');
     document.querySelector('.ctxmenu')?.remove();
+    if (existing) {
+      anchor.setAttribute('aria-expanded', 'false');
+      return;
+    }
     const item = (ic, text, cls, op) => h('button.ctxitem' + (cls || ''), {
       type: 'button',
-      onclick: () => { menu.remove(); runAction(op); },
+      onclick: () => { detach(); menu.remove(); anchor.setAttribute('aria-expanded', 'false'); runAction(op); },
     }, icon(ic), text);
     const menu = h('div.ctxmenu.stack-menu.glass',
       !s.hasFile ? item('play', 'Démarrer', '', 'up') : null,
@@ -263,11 +268,13 @@ async function renderStackDetail(page, project) {
       item('stop', 'Arrêter (Stop)', '', 'stop'),
       s.hasFile ? item('x', 'Down (retirer la stack)', '.danger', 'down') : null);
     document.body.append(menu);
+    anchor.setAttribute('aria-expanded', 'true');
     const r = anchor.getBoundingClientRect();
     menu.style.top = Math.min(window.innerHeight - menu.offsetHeight - 10, r.bottom + 6) + 'px';
     menu.style.left = Math.max(10, Math.min(window.innerWidth - menu.offsetWidth - 10, r.right - menu.offsetWidth)) + 'px';
-    const close = ev => { if (!menu.contains(ev.target)) { menu.remove(); document.removeEventListener('click', close); document.removeEventListener('keydown', onEsc); } };
-    const onEsc = ev => { if (ev.key === 'Escape') { menu.remove(); document.removeEventListener('click', close); document.removeEventListener('keydown', onEsc); } };
+    const detach = () => { document.removeEventListener('click', close); document.removeEventListener('keydown', onEsc); };
+    const close = ev => { if (!menu.isConnected) { detach(); return; } if (!menu.contains(ev.target)) { menu.remove(); anchor.setAttribute('aria-expanded', 'false'); detach(); } };
+    const onEsc = ev => { if (ev.key === 'Escape') { menu.remove(); anchor.setAttribute('aria-expanded', 'false'); detach(); } };
     setTimeout(() => { document.addEventListener('click', close); document.addEventListener('keydown', onEsc); }, 0);
   };
 
