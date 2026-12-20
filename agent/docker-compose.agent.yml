@@ -28,12 +28,16 @@ services:
       PGID: ${PGID:-1000}
       TZ: ${TZ:-Europe/Paris}
       DISKS_PATH: ${DISKS_PATH:-/srv}
+      # Répertoires racines de stacks Compose sur ce serveur distant (séparés par « , »), montés 1:1 en :rw.
+      STACKS_DIRS: ${STACKS_DIRS:-}
     labels:
       dockage.agent: "true"
     volumes:
       - ./agent-data:/app/data
       - /var/run/docker.sock:/var/run/docker.sock
       - ${DISKS_PATH:-/srv}:/host/srv:ro,rslave
+      # Stacks Compose (optionnel) : montez chaque dossier de STACKS_DIRS au MÊME chemin absolu en lecture/écriture (1:1).
+      # - /opt/stacks:/opt/stacks:rw
     read_only: true
     tmpfs:
       - /tmp:size=8m,mode=1777,noexec,nosuid,nodev
@@ -41,8 +45,8 @@ services:
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID]
     security_opt:
       - no-new-privileges:true
-    pids_limit: 64
-    mem_limit: 128m
+    pids_limit: 128
+    mem_limit: 256m
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }

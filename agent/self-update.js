@@ -44,6 +44,15 @@ async function runSelfUpdate({
   const { body, networks } = createConfig(info, oldImage);
   // Force l'utilisation de l'image cible (ou son étiquette dockage-agent:latest déjà mise à jour par docker load).
   body.Image = newImg.RepoTags?.includes(info.Config.Image) ? info.Config.Image : targetImageId;
+  // Relève les plafonds RAM/PIDs pour accueillir docker-compose standalone et les sessions Exec sans OOM-kill.
+  body.HostConfig = body.HostConfig || {};
+  const minMem = 256 * 1024 * 1024;
+  if (Number.isInteger(body.HostConfig.Memory) && body.HostConfig.Memory > 0 && body.HostConfig.Memory < minMem) {
+    body.HostConfig.Memory = minMem;
+  }
+  if (Number.isInteger(body.HostConfig.PidsLimit) && body.HostConfig.PidsLimit > 0 && body.HostConfig.PidsLimit < 128) {
+    body.HostConfig.PidsLimit = 128;
+  }
 
   // Vérifie l'absence d'un reliquat <nom>-dockage-ancien avant de toucher l'agent en marche.
   try {

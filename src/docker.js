@@ -171,8 +171,55 @@ function loadImageStream(readable, { timeout = 300000 } = {}) {
   });
 }
 
+// Ouvre une session exec interactive (hijack TCP) sur un execId créé via execCreate().
+function execStart(execId, { tty = true, timeout = 15000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const data = Buffer.from(JSON.stringify({ Detach: false, Tty: !!tty }));
+    let settled = false;
+    const done = (fn, v) => { if (!settled) { settled = true; clearTimeout(timer); fn(v); } };
+    const req = http.request({
+      socketPath: DOCKER_SOCKET,
+      method: 'POST',
+      path: `/exec/${enc(execId)}/start`,
+      headers: {
+        Host: 'docker',
+        Connection: 'Upgrade',
+        Upgrade: 'tcp',
+        'Content-Type': 'application/json',
+        'Content-Length': data.length,
+      },
+    });
+    const timer = setTimeout(() => {
+      req.destroy(new Error('Délai de connexion exec dépassé'));
+    }, timeout);
+    req.on('upgrade', (res, socket, head) => {
+      socket.setNoDelay(true);
+      done(resolve, { socket, head });
+    });
+    req.on('response', async res => {
+      try {
+        const text = await readAll(res);
+        let msg; try { msg = JSON.parse(text).message; } catch { msg = text; }
+        done(reject, new DockerError(res.statusCode || 500, msg || `exec refusé (${res.statusCode})`));
+      } catch (e) { done(reject, e); }
+    });
+    req.on('error', e => done(reject, new DockerError(0, `Docker injoignable : ${e.message}`)));
+    req.end(data);
+  });
+}
+
+// Aide explicite si un reverse proxy docker-socket-proxy renvoie 403.
+function formatDockerError(e, hintFlag = '') {
+  if (e instanceof DockerError && e.status === 403) {
+    const flag = hintFlag ? ` (${hintFlag})` : '';
+    return `Action refusée par le proxy Docker (403)${flag}. Vérifiez les permissions de votre docker-socket-proxy.`;
+  }
+  return e?.message || 'Erreur Docker';
+}
+
 module.exports = {
   DockerError, api, raw, pull, splitRef, demux, logStream, lastLogs, exportImageStream, loadImageStream,
+  execStart, formatDockerError,
   info: () => api('GET', '/info'),
   version: () => api('GET', '/version'),
   containers: () => api('GET', '/containers/json?all=1'),
@@ -183,10 +230,18 @@ module.exports = {
   start: id => api('POST', `/containers/${enc(id)}/start`),
   stop: (id, t = 10) => api('POST', `/containers/${enc(id)}/stop?t=${t}`, { timeout: (t + 30) * 1000 }),
   restart: (id, t = 10) => api('POST', `/containers/${enc(id)}/restart?t=${t}`, { timeout: (t + 30) * 1000 }),
+  pause: id => api('POST', `/containers/${enc(id)}/pause`),
+  unpause: id => api('POST', `/containers/${enc(id)}/unpause`),
+  kill: (id, signal = 'SIGKILL') => api('POST', `/containers/${enc(id)}/kill?${q({ signal })}`),
   rename: (id, name) => api('POST', `/containers/${enc(id)}/rename?${q({ name })}`),
-  remove: (id, force = false) => api('DELETE', `/containers/${enc(id)}?${q({ force: force ? 1 : 0, v: 0 })}`),
+  remove: (id, force = false, v = false) => api('DELETE', `/containers/${enc(id)}?${q({ force: force ? 1 : 0, v: v ? 1 : 0 })}`),
   wait: (id, timeout = 300000) => api('POST', `/containers/${enc(id)}/wait`, { timeout }),
   create: (name, body) => api('POST', `/containers/create?${q({ name })}`, { body }),
   connect: (net, Container, EndpointConfig) => api('POST', `/networks/${enc(net)}/connect`, { body: { Container, EndpointConfig } }),
+  execCreate: (id, { cmd = ['/bin/sh'], tty = true } = {}) =>
+    api('POST', `/containers/${enc(id)}/exec`, { body: { AttachStdin: true, AttachStdout: true, AttachStderr: true, Tty: !!tty, Cmd: cmd } }),
+  execResize: (execId, cols, rows) =>
+    api('POST', `/exec/${enc(execId)}/resize?${q({ h: Math.max(1, Math.min(500, Math.round(Number(rows) || 24))), w: Math.max(1, Math.min(500, Math.round(Number(cols) || 80))) })}`),
+  execInspect: execId => api('GET', `/exec/${enc(execId)}/json`),
   stats: id => api('GET', `/containers/${enc(id)}/stats?stream=false&one-shot=true`, { timeout: 10000 }),
 };

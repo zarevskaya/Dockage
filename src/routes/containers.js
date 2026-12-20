@@ -9,8 +9,9 @@ const backup = require('../backup');
 const interrupted = require('../interrupted');
 const proxycheck = require('../proxycheck');
 const core = require('../core');
-const { SELF_LABEL, blocker } = require('../updater');
+const { SELF_LABEL, blocker, recreate } = require('../updater');
 const { db, audit, recentLog } = require('../store');
+const execMod = require('../exec');
 const sessions = require('../sessions');
 const settings = require('../settings');
 const ui = require('../ui');
@@ -91,8 +92,10 @@ function sanitizeRemoteContainer(c, { nodeId, nodeName, readOnly, nodeCpus, node
     created: Number.isFinite(c.created) ? c.created : 0,
     health,
     ports,
+    networks: Array.isArray(c.networks) ? c.networks.slice(0, 16).map(n => String(n).slice(0, 80)) : [],
     project: typeof c.project === 'string' ? c.project.slice(0, 128) : null,
     service: typeof c.service === 'string' ? c.service.slice(0, 128) : null,
+    workingDir: typeof c.workingDir === 'string' ? c.workingDir.slice(0, 300) : null,
     self: !!c.self,
     auto: false,
     check,
@@ -309,37 +312,114 @@ module.exports = router => {
   });
 
   router.get(new RegExp(`^/api/containers/${ID}$`), async ({ send, params: [id], q }) => {
+    const raw = q.get('raw') === '1';
     const node = nodeOf(q);
     if (node) {
-      try { return send(200, await agents.call(node, 'inspect', { id })); }
+      try { return send(200, await agents.call(node, raw ? 'inspect.raw' : 'inspect', { id })); }
       catch (e) { return failNode(send, e); }
     }
     try {
       const i = await docker.inspect(id);
-      send(200, core.formatInspect(i, { blockerFn: blocker }));
+      send(200, raw ? core.sanitizeInspectRaw(i, [SELF_LABEL]) : core.formatInspect(i, { blockerFn: blocker }));
     } catch (e) { fail(send, e); }
   });
 
-  for (const action of ['start', 'stop', 'restart']) {
+  for (const action of ['start', 'stop', 'restart', 'pause', 'unpause']) {
     router.post(new RegExp(`^/api/containers/${ID}/${action}$`), async ({ req, send, params: [id], q }) => {
+      const labelFr = { start: 'démarrage', stop: 'arrêt', restart: 'redémarrage', pause: 'mise en pause', unpause: 'reprise' }[action];
       const node = nodeOf(q);
       if (node) {
         try {
           const a = agents.getAgent(node);
           const r = await agents.call(node, 'container.' + action, { id });
-          audit(req, { start: 'démarrage', stop: 'arrêt', restart: 'redémarrage' }[action], `[${a?.name || node}] ${r?.name || id.slice(0, 12)}`);
+          audit(req, labelFr, `[${a?.name || node}] ${r?.name || id.slice(0, 12)}`);
           return send(200, {});
         } catch (e) { return failNode(send, e); }
       }
       try {
         const i = await docker.inspect(id);
-        if (action !== 'start' && i.Config?.Labels?.[SELF_LABEL]) return send(409, { error: 'Dockage ne peut pas s’arrêter lui-même depuis son interface.' });
+        if (action !== 'start' && action !== 'unpause' && i.Config?.Labels?.[SELF_LABEL]) return send(409, { error: 'Dockage ne peut pas s’arrêter ni se mettre en pause lui-même.' });
         await docker[action](id);
-        audit(req, { start: 'démarrage', stop: 'arrêt', restart: 'redémarrage' }[action], i.Name.replace(/^\//, ''));
+        audit(req, labelFr, i.Name.replace(/^\//, ''));
         send(200, {});
-      } catch (e) { if (e.status === 304) return send(200, {}); fail(send, e); }
+      } catch (e) { if (e.status === 304) return send(200, {}); send(e.status === 404 ? 404 : e.status === 409 ? 409 : 502, { error: docker.formatDockerError(e) }); }
     });
   }
+
+  router.post(new RegExp(`^/api/containers/${ID}/kill$`), async ({ req, send, params: [id], body, q }) => {
+    const signal = /^(SIG)?[A-Z0-9]{2,12}$/.test(String(body.signal || '')) ? String(body.signal) : 'SIGKILL';
+    const node = nodeOf(q);
+    if (node) {
+      try {
+        const a = agents.getAgent(node);
+        const r = await agents.call(node, 'container.kill', { id, signal });
+        audit(req, `kill (${signal})`, `[${a?.name || node}] ${r?.name || id.slice(0, 12)}`, 'ok');
+        return send(200, {});
+      } catch (e) { return failNode(send, e); }
+    }
+    try {
+      const i = await docker.inspect(id);
+      if (i.Config?.Labels?.[SELF_LABEL]) return send(409, { error: 'Dockage ne peut pas se tuer lui-même.' });
+      await docker.kill(id, signal);
+      audit(req, `kill (${signal})`, i.Name.replace(/^\//, ''), 'ok');
+      send(200, {});
+    } catch (e) { fail(send, e); }
+  });
+
+  router.post(new RegExp(`^/api/containers/${ID}/recreate$`), async ({ req, send, params: [id], q }) => {
+    const node = nodeOf(q);
+    if (node) {
+      try {
+        const a = agents.getAgent(node);
+        const r = await agents.call(node, 'container.recreate', { id }, { timeout: 120000 });
+        audit(req, 'conteneur recréé', `[${a?.name || node}] ${r?.name || id.slice(0, 12)}`, 'ok');
+        return send(200, r);
+      } catch (e) { return failNode(send, e); }
+    }
+    try {
+      const i = await docker.inspect(id);
+      const why = blocker(i);
+      if (why) return send(409, { error: `Recréation impossible : ${why}` });
+      const newId = await recreate(i);
+      audit(req, 'conteneur recréé', i.Name.replace(/^\//, ''), 'ok');
+      send(200, { name: i.Name.replace(/^\//, ''), newId });
+    } catch (e) { fail(send, e); }
+  });
+
+  router.delete(new RegExp(`^/api/containers/${ID}$`), async ({ req, send, params: [id], q }) => {
+    const force = q.get('force') === '1';
+    const volumes = q.get('volumes') === '1';
+    const node = nodeOf(q);
+    if (node) {
+      try {
+        const a = agents.getAgent(node);
+        const r = await agents.call(node, 'container.remove', { id, force, volumes });
+        audit(req, 'conteneur supprimé', `[${a?.name || node}] ${r?.name || id.slice(0, 12)}${volumes ? ' (volumes)' : ''}`, 'ok');
+        return send(200, {});
+      } catch (e) { return failNode(send, e); }
+    }
+    try {
+      const i = await docker.inspect(id);
+      if (i.Config?.Labels?.[SELF_LABEL]) return send(409, { error: 'Dockage ne peut pas se supprimer lui-même.' });
+      await docker.remove(id, force, volumes);
+      audit(req, 'conteneur supprimé', `${i.Name.replace(/^\//, '')}${volumes ? ' (volumes)' : ''}`, 'ok');
+      send(200, {});
+    } catch (e) { fail(send, e); }
+  });
+
+  router.post(new RegExp(`^/api/containers/${ID}/exec/ticket$`), async ({ send, params: [id], body, q, sid, ip }) => {
+    const node = nodeOf(q) || 'local';
+    if (node !== 'local') {
+      const a = agents.getAgent(node);
+      if (!a) return send(404, { error: 'Serveur distant introuvable' });
+      if (a.readOnly) return send(403, { error: 'Console désactivée sur un serveur en lecture seule.' });
+    }
+    try {
+      const shell = typeof body.shell === 'string' ? body.shell : '/bin/sh';
+      const r = execMod.issueTicket({ id, node, shell, sid, ip });
+      send(200, r);
+    } catch (e) { send(e.status || 400, { error: e.message }); }
+  });
 
   // Journaux en direct (Server-Sent Events) : les 300 dernières lignes, puis la suite au fil de l'eau.
   router.get(new RegExp(`^/api/containers/${ID}/logs$`), async ({ req, res, send, params: [id], q, sid }) => {

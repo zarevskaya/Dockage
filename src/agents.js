@@ -147,6 +147,7 @@ function publicAgent(a) {
     readOnlyAgent: !!conn?.readOnlyAgent,
     allowSelfUpdate: !!conn?.allowSelfUpdate && !a.readOnly && !conn?.readOnlyAgent,
     selfUpdateAvailable: !!conn?.selfUpdateAvailable,
+    caps: Array.isArray(conn?.caps) ? conn.caps : [],
     imageId: conn?.imageId || a.imageId || '',
     selfUpdateJob: suVisible ? publicSelfUpdate(su) : null,
     fingerprint: a.fingerprint || '',
@@ -219,6 +220,10 @@ function cleanupConn(agentId, conn, reason = 'Agent déconnecté', { persist = t
     try { s.onEnd?.(); } catch {}
   }
   conn.streams.clear();
+  for (const [, ex] of conn.execs || []) {
+    try { ex.onEnd?.(); } catch {}
+  }
+  conn.execs?.clear();
   if (live.get(agentId) === conn) {
     live.delete(agentId);
     const a = db.agents[agentId];
@@ -241,12 +246,14 @@ function attachAuthenticated(agentId, ws, ip, meta = {}) {
     alive: true,
     readOnlyAgent: !!meta.readOnly,
     allowSelfUpdate: !!meta.allowSelfUpdate && !meta.readOnly,
+    caps: Array.isArray(meta.caps) ? meta.caps.filter(x => typeof x === 'string').slice(0, 16) : [],
     imageId: cleanImageId,
     version: String(meta.version || '').slice(0, 32),
     host: meta.host || null,
     summary: meta.summary || null,
     pending: new Map(),
     streams: new Map(),
+    execs: new Map(),
     pingTimer: null,
   };
   live.set(agentId, conn);
@@ -399,7 +406,7 @@ function handleUpgrade(req, socket, head) {
         releasePreAuth();
         ws.maxPayload = AUTHED_MAX_PAYLOAD;
         agentId = newId;
-        conn = attachAuthenticated(agentId, ws, ip, { readOnly: !!msg.readOnly, allowSelfUpdate: !!msg.allowSelfUpdate, imageId: msg.imageId, version: msg.version, host: msg.host });
+        conn = attachAuthenticated(agentId, ws, ip, { readOnly: !!msg.readOnly, allowSelfUpdate: !!msg.allowSelfUpdate, caps: msg.caps, imageId: msg.imageId, version: msg.version, host: msg.host });
         save();
         record('agent enrôlé', `${pending.name} (${fp.slice(0, 12)})`, ip, 'ok');
         ws.sendJson({ type: 'enrolled', agentId: newId, name: pending.name });
@@ -435,7 +442,7 @@ function handleUpgrade(req, socket, head) {
         releasePreAuth();
         ws.maxPayload = AUTHED_MAX_PAYLOAD;
         agentId = id;
-        conn = attachAuthenticated(agentId, ws, ip, { readOnly: !!msg.readOnly, allowSelfUpdate: !!msg.allowSelfUpdate, imageId: msg.imageId, version: msg.version, host: msg.host });
+        conn = attachAuthenticated(agentId, ws, ip, { readOnly: !!msg.readOnly, allowSelfUpdate: !!msg.allowSelfUpdate, caps: msg.caps, imageId: msg.imageId, version: msg.version, host: msg.host });
         ws.sendJson({ type: 'authed', agentId: id, name: a.name });
         return;
       }
@@ -492,6 +499,7 @@ function handleUpgrade(req, socket, head) {
       if (typeof msg.readOnly === 'boolean') conn.readOnlyAgent = msg.readOnly;
       if (typeof msg.allowSelfUpdate === 'boolean') conn.allowSelfUpdate = msg.allowSelfUpdate && !conn.readOnlyAgent;
       if (typeof msg.selfUpdateAvailable === 'boolean') conn.selfUpdateAvailable = msg.selfUpdateAvailable;
+      if (Array.isArray(msg.caps)) conn.caps = msg.caps.filter(x => typeof x === 'string').slice(0, 16);
       if (IMG_ID_RE.test(String(msg.imageId || ''))) {
         conn.imageId = String(msg.imageId);
         if (a && a.imageId !== conn.imageId) { a.imageId = conn.imageId; dirty = true; }
@@ -502,7 +510,7 @@ function handleUpgrade(req, socket, head) {
     }
     if (msg.type === 'log' && typeof msg.streamId === 'string') {
       const st = conn.streams.get(msg.streamId);
-      if (st) st.onLine?.({ t: msg.t || null, s: msg.s || 1, l: String(msg.l ?? '') });
+      if (st) st.onLine?.({ t: msg.t || null, s: msg.s || 1, ...(msg.svc ? { svc: String(msg.svc).slice(0, 128) } : {}), l: String(msg.l ?? '') });
       return;
     }
     if (msg.type === 'log.end' && typeof msg.streamId === 'string') {
@@ -510,6 +518,19 @@ function handleUpgrade(req, socket, head) {
       if (st) {
         conn.streams.delete(msg.streamId);
         st.onEnd?.();
+      }
+      return;
+    }
+    if (msg.type === 'exec.out' && typeof msg.sessionId === 'string') {
+      const ex = conn.execs.get(msg.sessionId);
+      if (ex) ex.onData?.(String(msg.data ?? ''));
+      return;
+    }
+    if (msg.type === 'exec.end' && typeof msg.sessionId === 'string') {
+      const ex = conn.execs.get(msg.sessionId);
+      if (ex) {
+        conn.execs.delete(msg.sessionId);
+        ex.onEnd?.();
       }
     }
   });
@@ -563,6 +584,67 @@ async function openLogStream(agentId, { containerId, tail = 300, onLine, onEnd }
     closed = true;
     conn.streams.delete(streamId);
     if (!conn.ws.closed) conn.ws.sendJson({ type: 'logs.close', streamId });
+  };
+}
+
+async function openStackLogStream(agentId, { project, tail = 200, onLine, onEnd }) {
+  const a = getAgent(agentId);
+  if (!a) throw Object.assign(new Error('Serveur distant introuvable'), { status: 404 });
+  const conn = live.get(agentId);
+  if (!conn || conn.ws.closed) {
+    throw Object.assign(new Error(`Le serveur « ${a.name} » est hors ligne`), { status: 503 });
+  }
+  const streamId = crypto.randomBytes(8).toString('hex');
+  conn.streams.set(streamId, { onLine, onEnd });
+  try {
+    await call(agentId, 'stacks.logs.open', { streamId, project, tail });
+  } catch (e) {
+    conn.streams.delete(streamId);
+    throw e;
+  }
+  let closed = false;
+  return () => {
+    if (closed) return;
+    closed = true;
+    conn.streams.delete(streamId);
+    if (!conn.ws.closed) conn.ws.sendJson({ type: 'logs.close', streamId });
+  };
+}
+
+async function openExecStream(agentId, { containerId, shell = '/bin/sh', cols = 80, rows = 24, onData, onEnd }) {
+  const a = getAgent(agentId);
+  if (!a) throw Object.assign(new Error('Serveur distant introuvable'), { status: 404 });
+  const conn = live.get(agentId);
+  if (!conn || conn.ws.closed) {
+    throw Object.assign(new Error(`Le serveur « ${a.name} » est hors ligne`), { status: 503 });
+  }
+  if (a.readOnly || conn.readOnlyAgent) {
+    throw Object.assign(new Error(`Le serveur « ${a.name} » est en lecture seule`), { status: 403 });
+  }
+  const sessionId = crypto.randomBytes(8).toString('hex');
+  conn.execs.set(sessionId, { onData, onEnd });
+  try {
+    await call(agentId, 'exec.open', { sessionId, id: containerId, shell, cols, rows });
+  } catch (e) {
+    conn.execs.delete(sessionId);
+    throw e;
+  }
+  let closed = false;
+  return {
+    write(data) {
+      if (closed || conn.ws.closed) return;
+      conn.ws.sendJson({ type: 'exec.in', sessionId, data: String(data ?? '') });
+    },
+    resize(c, r) {
+      if (closed || conn.ws.closed) return;
+      conn.ws.sendJson({ type: 'exec.resize', sessionId, cols: c, rows: r });
+    },
+    close() {
+      if (closed) return;
+      closed = true;
+      conn.execs.delete(sessionId);
+      if (!conn.ws.closed) conn.ws.sendJson({ type: 'exec.close', sessionId });
+    },
   };
 }
 
@@ -798,6 +880,8 @@ module.exports = {
   call,
   syncOverview,
   openLogStream,
+  openStackLogStream,
+  openExecStream,
   localAgentImage,
   startSelfUpdate,
   closeAll,

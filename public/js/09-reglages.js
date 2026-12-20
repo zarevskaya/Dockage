@@ -234,9 +234,40 @@ async function settingsAlerts(body) {
 }
 
 function settingsUpdates(body) {
-  body.append(h('div.card.glass#cardschedule'), h('div.card.glass#cardcve'));
+  body.append(h('div.card.glass#cardschedule'), h('div.card.glass#cardstacksdirs'), h('div.card.glass#cardcve'));
   paintSchedule(S.overview?.schedule || {});
+  paintStacksDirsSettings();
   paintCveSettings();
+}
+
+async function paintStacksDirsSettings() {
+  const card = $('#cardstacksdirs');
+  if (!card) return;
+  let dirs = [];
+  try { dirs = (await api('GET', '/api/stacks/dirs')).dirs || []; } catch {}
+  const inp = h('input.input.mono', { placeholder: '/opt/stacks, /srv/docker' });
+  inp.value = dirs.join(', ');
+  const err = h('p.error');
+  const saveBtn = h('button.btn.primary.sm', { type: 'submit' }, 'Enregistrer');
+  const resetBtn = h('button.btn.sm.ghost', { type: 'button', onclick: async () => {
+    try { const r = await api('POST', '/api/stacks/dirs/reset', {}); inp.value = (r.dirs || []).join(', '); toast('Répertoires : retour au .env', 'ok'); }
+    catch (e) { err.textContent = e.message; }
+  } }, 'Revenir au .env');
+  const form = h('form', { onsubmit: async e => {
+    e.preventDefault(); err.textContent = '';
+    const list = inp.value.split(/[,:\n]+/).map(x => x.trim()).filter(Boolean);
+    await busy(saveBtn, async () => {
+      try { const r = await api('PUT', '/api/stacks/dirs', { dirs: list }); inp.value = (r.dirs || []).join(', '); toast('Dossiers de stacks enregistrés', 'ok'); }
+      catch (x) { err.textContent = x.message; }
+    });
+  } },
+    h('div.field', h('label', 'Dossiers racines (séparés par des virgules, montés 1:1 en :rw)'), inp),
+    err,
+    h('div.row', { style: 'gap:8px;margin-top:8px' }, saveBtn, resetBtn));
+  fill(card,
+    h('h3', icon('layers'), 'Dossiers de stacks Compose (STACKS_DIRS)'),
+    h('p.muted', { style: 'font-size:13px;margin-bottom:10px' }, 'Chemins absolus scannés récursivement pour découvrir et éditer vos fichiers compose.yaml et .env. Ils doivent être montés au même chemin dans le conteneur (ex. /opt/stacks:/opt/stacks:rw).'),
+    form);
 }
 
 function settingsDockage(body) {

@@ -36,13 +36,15 @@ async function openDrawer(id, tab = 'apercu', nodeId = null) {
       h('div.chips', statusChips(x)),
       h('button.ib', { onclick: () => closeDrawer(), 'aria-label': 'Fermer' }, icon('x')));
   };
-  const TABS = { apercu: 'Aperçu', logs: 'Journaux', maj: 'Mise à jour', cve: 'Sécurité' };
+  const TABS = { apercu: 'Aperçu', logs: 'Journaux', inspect: 'Inspect', console: 'Console', maj: 'Mise à jour', cve: 'Sécurité' };
   const show = t => {
     stopTab?.(); stopTab = null; D.onStats = null; D.onJobs = null;
     fill(tabsEl, ...Object.entries(TABS).map(([k, l]) => h('button' + (k === t ? '.on' : ''), { onclick: () => show(k) }, l)));
     clear(body);
     if (t === 'apercu') overviewTab();
     if (t === 'logs') stopTab = logsTab(body, id, targetNode);
+    if (t === 'inspect') inspectTab();
+    if (t === 'console') stopTab = consoleTab();
     if (t === 'maj') updateTab();
     if (t === 'cve') stopTab = cveTab();
   };
@@ -59,10 +61,19 @@ async function openDrawer(id, tab = 'apercu', nodeId = null) {
       const x = c();
       const cores = x?.nodeCpus || cpuCores();
       const hist = S.stats[id] || [], last = hist.at(-1);
+      const rxRates = [], txRates = [];
+      for (let i = 1; i < hist.length; i++) {
+        const dt = Math.max(0.5, ((hist[i].t || 0) - (hist[i - 1].t || 0)) / 1000);
+        rxRates.push(Math.max(0, ((hist[i].rx || 0) - (hist[i - 1].rx || 0)) / dt));
+        txRates.push(Math.max(0, ((hist[i].tx || 0) - (hist[i - 1].tx || 0)) / dt));
+      }
       const chart = (lbl, val, sub, values) => h('div.chart.glass', h('div.lbl', h('span', lbl), h('span.faint', sub)), h('div.big', val), sparkline(values, { height: 70 }));
       fill(charts, 
-        chart('Processeur', pctCpu(last?.cpu, cores), `3 dernières minutes · sur ${plural(cores, 'cœur', 'cœurs')}`, hist.map(x => x.cpu)),
-        chart('Mémoire', bytes(last?.mem), last?.memLimit ? `limite ${bytes(last.memLimit, 0)}` : '', hist.map(x => x.mem)));
+        chart('Processeur', pctCpu(last?.cpu, cores), `3 dernières minutes · sur ${plural(cores, 'cœur', 'cœurs')}`, hist.map(v => v.cpu)),
+        chart('Mémoire', bytes(last?.mem), last?.memLimit ? `limite ${bytes(last.memLimit, 0)}` : '', hist.map(v => v.mem)),
+        chart('Réseau Rx / Tx', last ? `↓ ${bytes(last.rx || 0)} · ↑ ${bytes(last.tx || 0)}` : '—',
+          rxRates.length ? `débit ↓ ${bytes(rxRates.at(-1))}/s · ↑ ${bytes(txRates.at(-1))}/s` : 'cumul depuis démarrage',
+          rxRates.length ? rxRates : [0]));
     };
     drawCharts();
     D.onStats = () => { renderHead(); drawCharts(); };
@@ -265,31 +276,191 @@ async function openDrawer(id, tab = 'apercu', nodeId = null) {
     return () => { stopped = true; clearTimeout(poll); };
   }
 
+  function inspectTab() {
+    const box = h('div', h('div.skel', { style: 'height:160px' }));
+    body.append(box);
+    let showSecrets = false;
+    let rawData = null;
+    const render = (qText = '') => {
+      if (!rawData || !box.isConnected) return;
+      const needle = qText.trim().toLowerCase();
+      const clone = JSON.parse(JSON.stringify(rawData));
+      if (!showSecrets && Array.isArray(clone.Config?.Env)) {
+        clone.Config.Env = clone.Config.Env.map(e => {
+          const i = String(e).indexOf('=');
+          if (i < 0) return e;
+          const k = e.slice(0, i);
+          return SENSITIVE_ENV_RE.test(k) ? `${k}=••••••••` : e;
+        });
+      }
+      const jsonStr = JSON.stringify(clone, null, 2);
+      const lines = jsonStr.split('\n');
+      const filtered = needle ? lines.filter(ln => ln.toLowerCase().includes(needle)) : lines;
+      const pre = h('pre.inspect-pre.mono', filtered.join('\n') || 'Aucun résultat.');
+      const searchInp = h('input.input', { placeholder: 'Rechercher dans le JSON (env, mount, IP, label…)…', value: qText,
+        oninput: e => {
+          const s = e.target.value.trim().toLowerCase();
+          pre.textContent = (s ? lines.filter(ln => ln.toLowerCase().includes(s)) : lines).join('\n') || 'Aucun résultat.';
+        } });
+      fill(box,
+        h('div.logbar',
+          h('div.search', icon('search'), searchInp),
+          h('button.btn.sm', { type: 'button', onclick: () => { showSecrets = !showSecrets; render(searchInp.value); } },
+            icon('lock'), showSecrets ? 'Masquer secrets' : 'Afficher secrets'),
+          h('button.btn.sm', { type: 'button', onclick: async () => {
+            try { await navigator.clipboard.writeText(jsonStr); toast('JSON copié', 'ok'); }
+            catch { toast('Copie impossible', 'err'); }
+          } }, icon('check'), 'Copier')),
+        pre);
+    };
+    api('GET', `/api/containers/${encodeURIComponent(id)}?raw=1`, undefined, { node: targetNode })
+      .then(d => { rawData = d; render(); })
+      .catch(e => { if (box.isConnected) fill(box, h('div.card.glass', h('h3', icon('alert'), 'Inspect indisponible'), h('p', e.message))); });
+  }
+
+  function consoleTab() {
+    const x = c();
+    const isRo = !!(x?.readOnly || (S.node !== 'all' && S.overview?.node?.readOnly));
+    if (x?.self) {
+      body.append(h('div.card.glass', h('h3', icon('lock'), 'Console désactivée'),
+        h('p', 'Par sécurité, l’ouverture d’une console interactive sur le conteneur Dockage ou l’agent est interdite.')));
+      return () => {};
+    }
+    if (isRo) {
+      body.append(h('div.card.glass', h('h3', icon('lock'), 'Serveur en lecture seule'),
+        h('p', 'La console interactive est désactivée sur ce serveur.')));
+      return () => {};
+    }
+    if (x?.state !== 'running') {
+      body.append(h('div.card.glass', h('h3', icon('alert'), 'Conteneur arrêté'),
+        h('p', 'Démarrez ce conteneur pour ouvrir une console interactive.')));
+      return () => {};
+    }
+
+    let shell = '/bin/sh';
+    let term = null, fitAddon = null, ws = null, ro = null, disposed = false;
+    const shellSel = h('select.input', { style: 'width:auto', onchange: e => { shell = e.target.value; } },
+      h('option', { value: '/bin/sh' }, '/bin/sh'),
+      h('option', { value: '/bin/bash' }, '/bin/bash'),
+      h('option', { value: '/bin/ash' }, '/bin/ash'));
+    const statusEl = h('span.faint', { style: 'font-size:12px' }, 'Déconnecté');
+    const host = h('div.term-host');
+    const connectBtn = h('button.btn.sm.primary', { type: 'button', onclick: () => connect() }, icon('play'), 'Connecter');
+    body.append(h('div.logbar', shellSel, connectBtn, statusEl, h('span.spacer')), host);
+
+    const teardown = () => {
+      try { ws?.close(); } catch {}
+      ws = null;
+      try { ro?.disconnect(); } catch {}
+      ro = null;
+    };
+
+    const connect = async () => {
+      teardown();
+      statusEl.textContent = 'Connexion…';
+      try {
+        await Promise.all([
+          loadCssOnce('/vendor/xterm.css'),
+          loadScriptOnce('/vendor/xterm.js'),
+          loadScriptOnce('/vendor/xterm-fit.js'),
+        ]);
+        if (disposed || !host.isConnected) return;
+        if (!term) {
+          term = new window.Terminal({
+            cursorBlink: true,
+            fontSize: 13,
+            fontFamily: '"Geist Mono Variable", "Geist Mono", ui-monospace, monospace',
+            theme: { background: '#090b12', foreground: '#e6e8f0', cursor: '#8b7bff' },
+          });
+          fitAddon = new window.FitAddon.FitAddon();
+          term.loadAddon(fitAddon);
+          term.open(host);
+        } else {
+          term.clear();
+        }
+        fitAddon.fit();
+        const ticketRes = await api('POST', `/api/containers/${encodeURIComponent(id)}/exec/ticket`, { shell }, { node: targetNode });
+        if (disposed || !host.isConnected) return;
+        const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        ws = new WebSocket(`${proto}//${location.host}/api/exec/ws?ticket=${encodeURIComponent(ticketRes.ticket)}&cols=${term.cols}&rows=${term.rows}`);
+        ws.onmessage = ev => {
+          let msg; try { msg = JSON.parse(ev.data); } catch { return; }
+          if (msg.type === 'ready') {
+            statusEl.textContent = `Connecté (${shell})`;
+            term.focus();
+          } else if (msg.type === 'out') {
+            term.write(msg.data);
+          } else if (msg.type === 'error') {
+            statusEl.textContent = `Erreur : ${msg.error}`;
+            toast(msg.error, 'err', 7000);
+          } else if (msg.type === 'end') {
+            statusEl.textContent = 'Session terminée';
+          }
+        };
+        ws.onclose = () => {
+          if (statusEl.textContent.startsWith('Connecté')) statusEl.textContent = 'Déconnecté';
+        };
+        ws.onerror = () => { statusEl.textContent = 'Erreur de connexion WebSocket'; };
+        term.onData(data => {
+          if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'in', data }));
+        });
+        ro = new ResizeObserver(() => {
+          if (!fitAddon || !term || !host.isConnected) return;
+          try {
+            fitAddon.fit();
+            if (ws && ws.readyState === WebSocket.OPEN) {
+              ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
+            }
+          } catch {}
+        });
+        ro.observe(host);
+      } catch (e) {
+        statusEl.textContent = `Erreur : ${e.message}`;
+        toast(e.message, 'err', 7000);
+      }
+    };
+
+    connect();
+    return () => {
+      disposed = true;
+      teardown();
+      try { term?.dispose(); } catch {}
+      term = null;
+    };
+  }
+
   renderHead();
   show(tab);
 }
 
-/* Journaux en direct : flux SSE, filtre, suivi automatique du bas. Renvoie la fonction qui arrête le flux. */
+/* Journaux en direct : flux SSE, filtre, nombre de lignes, suivi automatique du bas. Renvoie la fonction qui arrête le flux. */
 function logsTab(body, id, targetNode) {
   const out = h('div.logs');
-  let follow = true, filter = '', count = 0, es = null;
+  let follow = true, filter = '', count = 0, es = null, tail = 300;
   const MAX = 5000;
   const followBtn = h('button.btn.sm', { onclick: () => { follow = !follow; paint(); if (follow) out.scrollTop = out.scrollHeight; } });
   const paint = () => { fill(followBtn, icon(follow ? 'pause' : 'arrow-down'), follow ? 'Suivi automatique' : 'Reprendre le suivi'); };
   paint();
+  const tailSel = h('select.input', { style: 'width:auto', title: 'Nombre de lignes initiales', onchange: e => {
+    tail = Number(e.target.value) || 300;
+    es?.close();
+    clear(out);
+    count = 0;
+    open();
+  } }, [100, 300, 1000, 5000].map(n => h('option', { value: String(n), selected: n === 300 }, `${n} lignes`)));
   const input = h('input.input', { placeholder: 'Filtrer les lignes…', oninput: e => { filter = e.target.value.toLowerCase(); applyFilter(); } });
   const applyFilter = () => { for (const ln of out.querySelectorAll('.ln')) ln.hidden = !!filter && !ln.dataset.t.includes(filter); };
-  body.append(h('div.logbar', h('div.search', icon('search'), input), followBtn), out);
+  body.append(h('div.logbar', h('div.search', icon('search'), input), tailSel, followBtn), out);
   out.addEventListener('scroll', () => {
     const atBottom = out.scrollHeight - out.scrollTop - out.clientHeight < 40;
     if (!atBottom && follow) { follow = false; paint(); } else if (atBottom && !follow) { follow = true; paint(); }
   });
   const note = (...kids) => out.append(h('div.note', kids));
   const open = () => {
-    es = new EventSource(nodeUrl(`/api/containers/${encodeURIComponent(id)}/logs?passive=1`, targetNode));
+    es = new EventSource(nodeUrl(`/api/containers/${encodeURIComponent(id)}/logs?tail=${tail}&passive=1`, targetNode));
     es.onmessage = onLine;
     es.addEventListener('end', () => { note('— fin du journal (conteneur arrêté) —'); es.close(); });
-    // Pas de reconnexion automatique : elle renverrait les 300 dernières lignes en double.
+    // Pas de reconnexion automatique : elle renverrait les dernières lignes en double.
     es.onerror = () => { es.close(); note('— connexion perdue — ', h('button.btn.sm', { onclick: () => { clear(out); count = 0; open(); } }, 'Recharger')); };
   };
   const onLine = e => {

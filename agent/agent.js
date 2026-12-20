@@ -20,6 +20,10 @@ const hostcpu = require('../src/hostcpu');
 const disks = require('../src/disks');
 const core = require('../src/core');
 const { createCveScanner } = require('../src/cve-scanner');
+const stacksMod = require('../src/stacks');
+const execMod = require('../src/exec');
+
+const AGENT_CAPS = ['stacks', 'exec', 'containers.ext'];
 
 const AGENT_VERSION = (() => {
   try { return JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).version || '0.1.0'; }
@@ -108,7 +112,15 @@ function createAgentRuntime(opts = {}) {
   let backoff = 2000;
   let onReadyResolve = null;
   const openLogs = new Map(); // streamId -> closeFn
+  const openExecs = new Map(); // sessionId -> session
   let activeTransfer = null;
+
+  const stackManager = stacksMod.createStackManager({
+    getStacksDirs: () => opts.stacksDirs ?? stacksMod.parseStacksDirs(process.env.STACKS_DIRS || ''),
+    selfLabels: core.SELF_LABELS,
+    composeRunner: opts.composeRunner || null,
+    onDeployed: () => { void pushStatus(currentWs); },
+  });
 
   function findSelfContainer(list) {
     const host = os.hostname();
@@ -270,18 +282,146 @@ function createAgentRuntime(opts = {}) {
         return core.formatInspect(i, { blockerFn: updater.blocker });
       }
 
+      case 'inspect.raw': {
+        const id = String(params.id || '');
+        if (!core.ID_RE.test(id)) throw Object.assign(new Error('Identifiant de conteneur invalide'), { status: 400 });
+        const i = await docker.inspect(id);
+        return core.sanitizeInspectRaw(i, core.SELF_LABELS);
+      }
+
       case 'container.start':
       case 'container.stop':
-      case 'container.restart': {
+      case 'container.restart':
+      case 'container.pause':
+      case 'container.unpause': {
         const action = op.split('.')[1];
         const id = String(params.id || '');
         if (!core.ID_RE.test(id)) throw Object.assign(new Error('Identifiant de conteneur invalide'), { status: 400 });
         const i = await docker.inspect(id);
-        if (action !== 'start' && core.isSelfLabels(i.Config?.Labels, core.SELF_LABELS)) {
-          throw Object.assign(new Error('L’agent ne peut pas s’arrêter lui-même.'), { status: 409 });
+        if (action !== 'start' && action !== 'unpause' && core.isSelfLabels(i.Config?.Labels, core.SELF_LABELS)) {
+          throw Object.assign(new Error('L’agent ne peut pas s’arrêter ni se mettre en pause lui-même.'), { status: 409 });
         }
         try { await docker[action](id); } catch (e) { if (e.status !== 304) throw e; }
         return { name: i.Name.replace(/^\//, '') };
+      }
+
+      case 'container.kill': {
+        const id = String(params.id || '');
+        if (!core.ID_RE.test(id)) throw Object.assign(new Error('Identifiant de conteneur invalide'), { status: 400 });
+        const signal = /^(SIG)?[A-Z0-9]{2,12}$/.test(String(params.signal || '')) ? String(params.signal) : 'SIGKILL';
+        const i = await docker.inspect(id);
+        if (core.isSelfLabels(i.Config?.Labels, core.SELF_LABELS)) {
+          throw Object.assign(new Error('L’agent ne peut pas se tuer lui-même.'), { status: 409 });
+        }
+        await docker.kill(id, signal);
+        return { name: i.Name.replace(/^\//, '') };
+      }
+
+      case 'container.recreate': {
+        const id = String(params.id || '');
+        if (!core.ID_RE.test(id)) throw Object.assign(new Error('Identifiant de conteneur invalide'), { status: 400 });
+        const i = await docker.inspect(id);
+        const why = updater.blocker(i);
+        if (why) throw Object.assign(new Error(`Recréation impossible : ${why}`), { status: 409 });
+        const newId = await updater.recreate(i, { timing });
+        return { name: i.Name.replace(/^\//, ''), newId };
+      }
+
+      case 'container.remove': {
+        const id = String(params.id || '');
+        if (!core.ID_RE.test(id)) throw Object.assign(new Error('Identifiant de conteneur invalide'), { status: 400 });
+        const i = await docker.inspect(id);
+        if (core.isSelfLabels(i.Config?.Labels, core.SELF_LABELS)) {
+          throw Object.assign(new Error('L’agent ne peut pas se supprimer lui-même.'), { status: 409 });
+        }
+        await docker.remove(id, !!params.force, !!params.volumes);
+        return { name: i.Name.replace(/^\//, '') };
+      }
+
+      case 'stacks.list':
+        return stackManager.list();
+
+      case 'stacks.get':
+        return stackManager.get(String(params.project || ''));
+
+      case 'stacks.save':
+        return stackManager.saveFiles(String(params.project || ''), params);
+
+      case 'stacks.create':
+        return stackManager.create(params);
+
+      case 'stacks.action':
+        return stackManager.action(String(params.project || ''), String(params.action || ''), {
+          removeOrphans: params.removeOrphans !== false,
+          removeVolumes: params.removeVolumes === true,
+        });
+
+      case 'stacks.job': {
+        const job = stackManager.getJob(String(params.jobId || ''));
+        if (!job) throw Object.assign(new Error('Opération introuvable'), { status: 404 });
+        return job;
+      }
+
+      case 'stacks.logs.open': {
+        if (openLogs.size >= STREAMS_MAX) throw Object.assign(new Error('Trop de journaux ouverts en même temps'), { status: 429 });
+        const streamId = String(params.streamId || '');
+        const project = String(params.project || '');
+        if (!streamId || !stacksMod.PROJECT_RE.test(project)) throw Object.assign(new Error('Paramètres de journal stack invalides'), { status: 400 });
+        const tail = Math.min(2000, Math.max(1, Number(params.tail) || 200));
+        const closeFn = await stackManager.openLogs({
+          project,
+          tail,
+          onLine: line => {
+            if (!ws.closed) ws.sendJson({ type: 'log', streamId, ...line });
+          },
+          onEnd: () => {
+            openLogs.delete(streamId);
+            if (!ws.closed) ws.sendJson({ type: 'log.end', streamId });
+          },
+        });
+        openLogs.set(streamId, () => { openLogs.delete(streamId); closeFn(); });
+        return { opened: true };
+      }
+
+      case 'exec.open': {
+        if (openExecs.size >= execMod.MAX_LOCAL_EXECS) throw Object.assign(new Error('Trop de consoles ouvertes sur cet agent'), { status: 429 });
+        const sessionId = String(params.sessionId || '');
+        const id = String(params.id || '');
+        if (!sessionId || !core.ID_RE.test(id)) throw Object.assign(new Error('Paramètres de console invalides'), { status: 400 });
+        const cols = Math.max(20, Math.min(400, Number(params.cols) || 80));
+        const rows = Math.max(10, Math.min(200, Number(params.rows) || 24));
+        let session = null;
+        let paused = false;
+        session = await execMod.openDockerExec({
+          containerId: id,
+          shell: String(params.shell || '/bin/sh'),
+          cols,
+          rows,
+          onData: data => {
+            if (ws.closed) return;
+            ws.sendJson({ type: 'exec.out', sessionId, data });
+            // Backpressure : met le flux PTY en pause si le tampon WS dépasse 256 Ko pour protéger le heartbeat.
+            if (ws.socket?.writableLength > 256 * 1024 && !paused && session) {
+              paused = true;
+              session.pause();
+              const check = setInterval(() => {
+                if (ws.closed || !openExecs.has(sessionId)) { clearInterval(check); return; }
+                if (!ws.socket || ws.socket.writableLength < 64 * 1024) {
+                  clearInterval(check);
+                  paused = false;
+                  session.resume();
+                }
+              }, 30);
+              check.unref?.();
+            }
+          },
+          onEnd: () => {
+            openExecs.delete(sessionId);
+            if (!ws.closed) ws.sendJson({ type: 'exec.end', sessionId });
+          },
+        });
+        openExecs.set(sessionId, session);
+        return { opened: true };
       }
 
       case 'logs.open': {
@@ -549,6 +689,7 @@ function createAgentRuntime(opts = {}) {
         readOnly,
         allowSelfUpdate: canSelfUpdate,
         selfUpdateAvailable: !!(selfInfo && checksMap[selfInfo.name]?.state === 'update'),
+        caps: AGENT_CAPS,
         imageId: opts.selfImageId || selfInfo?.imageId || '',
         host: { name: info.Name, version: info.ServerVersion, cpus: info.NCPU, mem: info.MemTotal },
         summary: { containers: list.length, running, updates, checked: lastCheck > 0 },
@@ -598,11 +739,11 @@ function createAgentRuntime(opts = {}) {
           if (ident.data.agentId) {
             const ts = Date.now();
             const sig = crypto.sign(null, Buffer.from(`auth:${ident.data.agentId}:${msg.nonce}:${ts}`), privKey).toString('base64');
-            ws.sendJson({ type: 'auth', agentId: ident.data.agentId, ts, readOnly, allowSelfUpdate: canSelfUpdate, imageId, version: AGENT_VERSION, host, sig });
+            ws.sendJson({ type: 'auth', agentId: ident.data.agentId, ts, readOnly, allowSelfUpdate: canSelfUpdate, caps: AGENT_CAPS, imageId, version: AGENT_VERSION, host, sig });
           } else if (enrollToken) {
             const tokenHash = sha256Hex(enrollToken);
             const sig = crypto.sign(null, Buffer.from(`enroll:${msg.nonce}:${tokenHash}:${hostname}`), privKey).toString('base64');
-            ws.sendJson({ type: 'enroll', token: enrollToken, publicKey: ident.data.publicKey, hostname, readOnly, allowSelfUpdate: canSelfUpdate, imageId, version: AGENT_VERSION, host, sig });
+            ws.sendJson({ type: 'enroll', token: enrollToken, publicKey: ident.data.publicKey, hostname, readOnly, allowSelfUpdate: canSelfUpdate, caps: AGENT_CAPS, imageId, version: AGENT_VERSION, host, sig });
           } else {
             if (!opts.silent) console.error('[agent] aucun agentId enregistré et ENROLL_TOKEN absent.');
             ws.close(4000, 'missing enroll token');
@@ -648,6 +789,24 @@ function createAgentRuntime(opts = {}) {
           return;
         }
 
+        if (msg.type === 'exec.in' && typeof msg.sessionId === 'string') {
+          const ex = openExecs.get(msg.sessionId);
+          if (ex && typeof msg.data === 'string') ex.write(msg.data);
+          return;
+        }
+
+        if (msg.type === 'exec.resize' && typeof msg.sessionId === 'string') {
+          const ex = openExecs.get(msg.sessionId);
+          if (ex) ex.resize(Number(msg.cols) || 80, Number(msg.rows) || 24);
+          return;
+        }
+
+        if (msg.type === 'exec.close' && typeof msg.sessionId === 'string') {
+          const ex = openExecs.get(msg.sessionId);
+          if (ex) { openExecs.delete(msg.sessionId); ex.close(); }
+          return;
+        }
+
         if (msg.type === 'req' && typeof msg.id === 'string' && typeof msg.op === 'string') {
           try {
             const data = await dispatch(ws, msg.op, msg.params || {});
@@ -665,6 +824,8 @@ function createAgentRuntime(opts = {}) {
       if (statusTimer) { clearInterval(statusTimer); statusTimer = null; }
       for (const closeFn of openLogs.values()) closeFn();
       openLogs.clear();
+      for (const ex of openExecs.values()) { try { ex.close(); } catch {} }
+      openExecs.clear();
       abortTransfer('connexion fermée');
       touchAlive(false);
       if (currentWs === ws) currentWs = null;
@@ -704,6 +865,8 @@ function createAgentRuntime(opts = {}) {
       if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
       for (const closeFn of openLogs.values()) closeFn();
       openLogs.clear();
+      for (const ex of openExecs.values()) { try { ex.close(); } catch {} }
+      openExecs.clear();
       abortTransfer('arrêt de l’agent');
       if (currentWs) { currentWs.close(1000, 'shutdown'); currentWs = null; }
       touchAlive(false);

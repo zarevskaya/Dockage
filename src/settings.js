@@ -2,7 +2,7 @@
 /* Horaires réglables dans l'interface (page Réglages) : recherche des mises à jour, heure de la nuit, délai de prudence.
    Le .env (CHECK_HOURS, AUTO_UPDATE_TIME, AUTO_UPDATE_DELAY) donne les valeurs de départ ; ce qui est choisi dans
    l'interface est gardé dans data/db.json (db.schedule) et passe avant. reset() revient aux valeurs du .env. */
-const { CHECK_HOURS, AUTO_UPDATE_TIME, AUTO_UPDATE_DELAY } = require('./config');
+const { CHECK_HOURS, AUTO_UPDATE_TIME, AUTO_UPDATE_DELAY, STACKS_DIRS, parseStacksDirs } = require('./config');
 const { checkInt, checkTime } = require('./envcheck');
 const { db, save } = require('./store');
 
@@ -36,4 +36,24 @@ function set(body) {
 
 function reset() { delete db.schedule; save(); changed(); return forDisplay(); }
 
-module.exports = { get, set, reset, forDisplay, onChange };
+function getStacksDirs() {
+  if (Array.isArray(db.stacksDirs)) return parseStacksDirs(db.stacksDirs.join(','));
+  return STACKS_DIRS;
+}
+
+function setStacksDirs(raw) {
+  const dirs = parseStacksDirs(Array.isArray(raw) ? raw.join(',') : String(raw || ''));
+  db.stacksDirs = dirs;
+  save();
+  changed();
+  return dirs;
+}
+
+function resetStacksDirs() {
+  delete db.stacksDirs;
+  save();
+  changed();
+  return STACKS_DIRS;
+}
+
+module.exports = { get, set, reset, forDisplay, onChange, getStacksDirs, setStacksDirs, resetStacksDirs };

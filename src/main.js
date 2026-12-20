@@ -11,9 +11,10 @@ const { createRouter } = require('./router');
 const scheduler = require('./scheduler');
 const docker = require('./docker');
 const agents = require('./agents');
+const execWs = require('./exec-ws');
 
 const router = createRouter();
-for (const name of ['auth', 'containers', 'updates', 'images', 'backups', 'notify', 'ui', 'agents', 'cve']) require('./routes/' + name)(router);
+for (const name of ['auth', 'containers', 'stacks', 'updates', 'images', 'backups', 'notify', 'ui', 'agents', 'cve']) require('./routes/' + name)(router);
 
 const SECURITY_HEADERS = {
   'Content-Security-Policy': ["default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data:",
@@ -108,7 +109,11 @@ server.requestTimeout = 0;          // journaux en direct : connexions longues
 server.headersTimeout = 20000;
 server.keepAliveTimeout = 5000;
 server.maxConnections = 512;
-server.on('upgrade', (req, socket, head) => agents.handleUpgrade(req, socket, head));
+server.on('upgrade', (req, socket, head) => {
+  const path = String(req.url || '').split('?')[0];
+  if (path === '/api/exec/ws') return void execWs.handleUpgrade(req, socket, head);
+  agents.handleUpgrade(req, socket, head);
+});
 
 process.on('unhandledRejection', e => console.error('Erreur non traitée :', e?.stack || e));
 process.on('uncaughtException', e => { console.error('Erreur fatale :', e?.stack || e); flushLog(); process.exit(1); });

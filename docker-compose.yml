@@ -27,6 +27,8 @@ services:
       AUTO_UPDATE_DELAY: ${AUTO_UPDATE_DELAY:-2}
       DISKS_PATH: ${DISKS_PATH:-/srv}
       DISK_ALERT: ${DISK_ALERT:-90}
+      # Répertoires racines de stacks Compose (séparés par « , »), montés 1:1 en :rw ci-dessous.
+      STACKS_DIRS: ${STACKS_DIRS:-}
     labels:
       dockage.self: "true"   # Dockage se reconnaît : il ne tente pas de se remplacer lui-même
     volumes:
@@ -36,6 +38,8 @@ services:
       # Disques du NAS, en LECTURE SEULE : seulement pour mesurer leur place libre (tuile Disques), aucun fichier ouvert.
       # « rslave » : ce que le NAS démonte l'est aussi ici (sinon Docker pourrait ne plus réussir à supprimer un conteneur).
       - ${DISKS_PATH:-/srv}:/host/srv:ro,rslave
+      # Stacks Compose (optionnel) : montez chaque dossier de STACKS_DIRS au MÊME chemin absolu en lecture/écriture (1:1).
+      # - /opt/stacks:/opt/stacks:rw
 
     # Durcissement : même compromis, le conteneur ne peut presque rien faire d'autre que son travail.
     read_only: true
@@ -45,8 +49,8 @@ services:
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID]   # au démarrage seulement : régler les droits de ./data puis lâcher root
     security_opt:
       - no-new-privileges:true
-    pids_limit: 128
-    mem_limit: 256m
+    pids_limit: 192
+    mem_limit: 384m
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       interval: 30s

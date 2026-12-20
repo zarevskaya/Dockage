@@ -18,9 +18,19 @@ const MUTATING_OPS = new Set([
   'container.start',
   'container.stop',
   'container.restart',
+  'container.pause',
+  'container.unpause',
+  'container.kill',
+  'container.recreate',
+  'container.remove',
   'container.update',
   'updates.all',
   'images.prune',
+  'stacks.save',
+  'stacks.create',
+  'stacks.action',
+  'exec.open',
+  'exec.resize',
   'agent.update.start',
   'agent.update.chunk',
   'agent.update.finish',
@@ -53,6 +63,7 @@ function formatSummary(c, { check = null, auto = false, selfLabels = [SELF_LABEL
       ports.push({ public: p.PublicPort, private: p.PrivatePort, type: p.Type });
     }
   }
+  const networks = Object.keys(c.NetworkSettings?.Networks || {}).filter(Boolean).slice(0, 16);
   return {
     id: c.Id,
     name,
@@ -62,12 +73,28 @@ function formatSummary(c, { check = null, auto = false, selfLabels = [SELF_LABEL
     created: c.Created,
     health: healthOf(c.Status),
     ports: ports.sort((a, b) => a.public - b.public),
+    networks,
     project: L['com.docker.compose.project'] || null,
     service: L['com.docker.compose.service'] || null,
+    workingDir: L['com.docker.compose.project.working_dir'] || null,
+    configFiles: L['com.docker.compose.project.config_files'] || null,
     self: isSelfLabels(L, selfLabels),
     auto: !!auto,
     check: check || null,
   };
+}
+
+// Nettoie les valeurs sensibles d'un inspect brut pour les conteneurs auto-protégés (dockage.self / dockage.agent).
+function sanitizeInspectRaw(info, selfLabels = SELF_LABELS) {
+  if (!info || typeof info !== 'object') return info;
+  const copy = JSON.parse(JSON.stringify(info));
+  if (isSelfLabels(copy.Config?.Labels, selfLabels) && Array.isArray(copy.Config?.Env)) {
+    copy.Config.Env = copy.Config.Env.map(e => {
+      const i = String(e).indexOf('=');
+      return i >= 0 ? `${e.slice(0, i)}=[masqué]` : e;
+    });
+  }
+  return copy;
 }
 
 function formatInspect(i, { blockerFn = info => blocker(info) } = {}) {
@@ -470,6 +497,7 @@ module.exports = {
   blocker,
   formatSummary,
   formatInspect,
+  sanitizeInspectRaw,
   listUnusedImages,
   pruneUnusedImages,
   checkOne,

@@ -10,6 +10,7 @@ const S = {
 };
 const PAGES = {
   conteneurs: { title: 'Conteneurs', icon: 'box', render: () => renderContainers() },
+  stacks: { title: 'Stacks', icon: 'layers', render: sub => renderStacks(sub) },
   'mises-a-jour': { title: 'Mises à jour', icon: 'update', render: () => renderUpdates() },
   securite: { title: 'Sécurité', icon: 'shield', render: () => renderSecurity() },
   nettoyage: { title: 'Nettoyage', icon: 'broom', render: () => renderCleanup() },
@@ -17,7 +18,7 @@ const PAGES = {
   activite: { title: 'Activité', icon: 'activity', render: () => renderActivity() },
   reglages: { title: 'Réglages', icon: 'settings', render: sub => renderSettings(sub) },
 };
-const START_PAGES = ['conteneurs', 'mises-a-jour', 'securite', 'nettoyage', 'serveurs', 'activite', 'reglages', 'last'];
+const START_PAGES = ['conteneurs', 'stacks', 'mises-a-jour', 'securite', 'nettoyage', 'serveurs', 'activite', 'reglages', 'last'];
 function startPage() {
   const fromSrv = S.overview?.startPage;
   if (START_PAGES.includes(fromSrv)) { try { localStorage.setItem('dockage.startPage', fromSrv); } catch {} return fromSrv; }
@@ -141,7 +142,7 @@ function selectNode(nodeId, goPage = false) {
     const dest = typeof goPage === 'string' && PAGES[goPage] ? goPage : 'conteneurs';
     if (S.page !== dest) location.hash = '#/' + dest;
     else route();
-  } else if (changed && (S.page === 'conteneurs' || S.page === 'mises-a-jour' || S.page === 'securite' || S.page === 'nettoyage')) {
+  } else if (changed && (S.page === 'conteneurs' || S.page === 'stacks' || S.page === 'mises-a-jour' || S.page === 'securite' || S.page === 'nettoyage')) {
     route();
   }
 }
@@ -217,6 +218,7 @@ async function refreshAgents(passive = false) {
   if (S.page === 'mises-a-jour') { if (typeof updateUpdates === 'function') updateUpdates(); else paintNodeTabs('#uptabs', { showUpdates: true }); }
   if (S.page === 'securite') { if (typeof updateSecurity === 'function') updateSecurity(); else paintNodeTabs('#sectabs'); }
   if (S.page === 'conteneurs') paintNodeTabs('#ctabs');
+  if (S.page === 'stacks' && typeof paintNodeTabs === 'function') paintNodeTabs('#stacktabs');
   if (S.page === 'nettoyage') paintNodeTabs('#cltabs');
 }
 

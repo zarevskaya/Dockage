@@ -12,6 +12,10 @@ const FILES = {
   '/theme.js': ['public/theme.js', 'text/javascript'],   // thème retenu, remis avant le premier affichage
   '/manifest.webmanifest': ['public/manifest.webmanifest', 'application/manifest+json'],
   '/qrcode.js': ['node_modules/qrcode-generator/dist/qrcode.js', 'text/javascript'],   // QR code de la double authentification
+  '/vendor/codemirror.js': ['public/vendor/codemirror.js', 'text/javascript'],        // éditeur YAML / .env (lazy-load)
+  '/vendor/xterm.js': ['node_modules/@xterm/xterm/lib/xterm.js', 'text/javascript'],  // console interactive (lazy-load)
+  '/vendor/xterm-fit.js': ['node_modules/@xterm/addon-fit/lib/addon-fit.js', 'text/javascript'],
+  '/vendor/xterm.css': ['node_modules/@xterm/xterm/css/xterm.css', 'text/css'],
   '/fonts/geist.woff2': ['node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2', 'font/woff2'],
   '/fonts/geist-mono.woff2': ['node_modules/@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2', 'font/woff2'],
 };

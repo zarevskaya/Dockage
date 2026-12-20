@@ -39,6 +39,21 @@ const AUTO_UPDATE_DELAY = ok(checkInt(env.AUTO_UPDATE_DELAY || '2', 'AUTO_UPDATE
 const DISK_ALERT = ok(checkInt(env.DISK_ALERT || '90', 'DISK_ALERT', 50, 99));
 const DISKS_PATH = /^\/[A-Za-z0-9._\/-]{0,200}$/.test(env.DISKS_PATH || '') ? env.DISKS_PATH.replace(/\/+$/, '') || '/' : '/srv';
 
+// Stacks Docker Compose : répertoires racines autorisés (séparés par « , » ou « : »), montés 1:1 dans le conteneur.
+function parseStacksDirs(raw) {
+  if (!raw || typeof raw !== 'string') return [];
+  const out = [];
+  for (const part of raw.split(/[,:]+/)) {
+    const p = part.trim().replace(/\/+$/, '');
+    if (!p) continue;
+    if (!p.startsWith('/') || p.includes('\0') || p.split('/').includes('..')) continue;
+    if (p === '/') continue;
+    if (!out.includes(p)) out.push(p);
+  }
+  return out.slice(0, 16);
+}
+const STACKS_DIRS = parseStacksDirs(env.STACKS_DIRS || '');
+
 /* Clé de chiffrement des secrets des alertes (jeton Gotify, mot de passe d'e-mail), comme MASTER_KEY dans CometSSH.
    Facultative : sans elle, les alertes marchent mais aucun secret ne peut être enregistré. Gardée dans .env, à part du
    dossier data : une copie de data seule ne révèle pas ces secrets. Générée par : openssl rand -hex 32 */
@@ -48,4 +63,4 @@ if (SECRET_KEY && SECRET_KEY.length < 32) fatal('SECRET_KEY trop courte (32 cara
 // Dossier des données (compte, réglages, journal). DATA_DIR ne sert qu'aux tests.
 const DATA = path.resolve(env.DATA_DIR || path.join(__dirname, '..', 'data'));
 
-module.exports = { SECRET_KEY, AUTO_UPDATE_DELAY, DISK_ALERT, DISKS_PATH, ALLOWED_HOSTS, DOMAIN, PROXY_ALL, PROXIES, proxyRanges, DOCKER_SOCKET, CHECK_HOURS, AUTO_UPDATE_TIME, DATA };
+module.exports = { SECRET_KEY, AUTO_UPDATE_DELAY, DISK_ALERT, DISKS_PATH, STACKS_DIRS, parseStacksDirs, ALLOWED_HOSTS, DOMAIN, PROXY_ALL, PROXIES, proxyRanges, DOCKER_SOCKET, CHECK_HOURS, AUTO_UPDATE_TIME, DATA };

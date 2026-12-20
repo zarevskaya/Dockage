@@ -4,7 +4,8 @@ FROM node:24-alpine
 LABEL org.opencontainers.image.title="dockage"
 # Derniers correctifs de sécurité d'Alpine, même s'ils sont plus récents que l'image node:24-alpine.
 # su-exec : lâcher les droits root au démarrage ; tzdata : heure locale (TZ) pour les mises à jour de la nuit.
-RUN apk upgrade --no-cache && apk add --no-cache su-exec tzdata
+# docker-cli-compose : binaire standalone Compose v2 (/usr/libexec/docker/cli-plugins/docker-compose), sans docker-cli ni shell.
+RUN apk upgrade --no-cache && apk add --no-cache su-exec tzdata docker-cli-compose
 WORKDIR /app
 COPY package.json package-lock.json ./
 ENV NODE_ENV=production

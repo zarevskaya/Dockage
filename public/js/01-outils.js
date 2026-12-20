@@ -44,8 +44,44 @@ const fill = (el, ...kids) => add(clear(el), kids);
 function nodeUrl(url, explicitNode) {
   const node = explicitNode !== undefined ? explicitNode : (typeof S !== 'undefined' ? S.node : null);
   if (!node || node === 'local') return url;
-  if (!/^\/api\/(overview|stats|host|disks|containers\/|updates\/|jobs|images\/|cve(\/|$))/.test(url)) return url;
+  if (!/^\/api\/(overview|stats|host|disks|containers\/|stacks(\/|$)|updates\/|jobs|images\/|cve(\/|$))/.test(url)) return url;
   return url + (url.includes('?') ? '&' : '?') + 'node=' + encodeURIComponent(node);
+}
+
+// Charge un script ou stylesheet local à la demande (lazy-load, respecte CSP script-src 'self').
+const VENDOR_LOADED = new Map();
+function loadScriptOnce(src) {
+  if (VENDOR_LOADED.has(src)) return VENDOR_LOADED.get(src);
+  const p = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = () => resolve();
+    s.onerror = () => { VENDOR_LOADED.delete(src); reject(new Error(`Impossible de charger ${src}`)); };
+    document.head.append(s);
+  });
+  VENDOR_LOADED.set(src, p);
+  return p;
+}
+function loadCssOnce(href) {
+  if (VENDOR_LOADED.has(href)) return VENDOR_LOADED.get(href);
+  const p = new Promise(resolve => {
+    const l = document.createElement('link');
+    l.rel = 'stylesheet';
+    l.href = href;
+    l.onload = () => resolve();
+    l.onerror = () => resolve();
+    document.head.append(l);
+  });
+  VENDOR_LOADED.set(href, p);
+  return p;
+}
+const SENSITIVE_ENV_RE = /(PASS|PASSWORD|TOKEN|SECRET|KEY|AUTH|WEBHOOK|DSN|PRIVATE|CREDENTIAL)/i;
+function maskSensitiveEnvText(text) {
+  return String(text || '').split('\n').map(line => {
+    const m = /^(\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\s*=\s*)(.+)$/.exec(line);
+    if (!m || !SENSITIVE_ENV_RE.test(m[2])) return line;
+    return `${m[1]}••••••••`;
+  }).join('\n');
 }
 
 // Appel à l'API. Une session expirée renvoie à l'écran de connexion.

@@ -269,9 +269,54 @@ function containerActions(c) {
     !ro && c.check?.state === 'update' && !c.self ? h('button.ib.go', { title: 'Mettre à jour', 'aria-label': 'Mettre à jour', onclick: e => { e.stopPropagation(); askUpdate(c.name, null, cNode); } }, icon('up')) : null,
     !ro && c.check?.state === 'update' && c.self && cNode === 'local' ? h('button.ib.go', { title: 'Mettre à jour Dockage', 'aria-label': 'Mettre à jour Dockage', onclick: e => { e.stopPropagation(); openSelfUpdateModal(); } }, icon('up')) : null,
     running ? act('restart', 'Redémarrer', 'restart') : null,
-    running ? (c.self ? null : act('stop', 'Arrêter', 'stop', '.halt')) : act('play', 'Démarrer', 'start', '.go'),
+    running ? (c.self ? null : act('stop', 'Arrêter', 'stop', '.halt')) : (c.state === 'paused' ? act('unpause', 'Reprendre', 'play', '.go') : act('play', 'Démarrer', 'start', '.go')),
     h('button.ib', { title: 'Journaux', 'aria-label': 'Journaux', onclick: e => { e.stopPropagation(); openDrawer(c.id, 'logs', cNode); } }, icon('logs')),
+    !ro && !c.self ? h('button.ib', { title: 'Plus d’actions', 'aria-label': 'Plus d’actions', onclick: e => { e.stopPropagation(); openContainerMoreMenu(e.currentTarget, c, cNode); } }, icon('menu')) : null,
   ];
+}
+
+function openContainerMoreMenu(anchor, c, cNode) {
+  document.querySelector('.ctxmenu')?.remove();
+  const running = c.state === 'running';
+  const paused = c.state === 'paused';
+  const runOp = async (label, fn) => {
+    menu.remove();
+    try { await fn(); toast(`${c.name} : ${label}`, 'ok'); await refreshOverview(); }
+    catch (err) { toast(err.message, 'err', 7000); }
+  };
+  const item = (ic, text, cls, onclick) => h('button.ctxitem' + (cls || ''), { type: 'button', onclick }, icon(ic), text);
+  const menu = h('div.ctxmenu.glass',
+    item('logs', 'Journaux', '', () => { menu.remove(); openDrawer(c.id, 'logs', cNode); }),
+    item('search', 'Inspect JSON', '', () => { menu.remove(); openDrawer(c.id, 'inspect', cNode); }),
+    running ? item('layers', 'Console (Exec)', '', () => { menu.remove(); openDrawer(c.id, 'console', cNode); }) : null,
+    running ? item('pause', 'Mettre en pause', '', () => runOp('mis en pause', () => api('POST', `/api/containers/${encodeURIComponent(c.id)}/pause`, {}, { node: cNode }))) : null,
+    paused ? item('play', 'Reprendre', '', () => runOp('repris', () => api('POST', `/api/containers/${encodeURIComponent(c.id)}/unpause`, {}, { node: cNode }))) : null,
+    item('restart', 'Recréer', '', async () => {
+      menu.remove();
+      if (!await confirmBox({ title: `Recréer ${c.name} ?`, text: 'Le conteneur sera arrêté et recréé à partir de son image locale actuelle (avec retour en arrière automatique en cas d’échec).', ok: 'Recréer' })) return;
+      try { await api('POST', `/api/containers/${encodeURIComponent(c.id)}/recreate`, {}, { node: cNode }); toast(`${c.name} : recréé`, 'ok'); await refreshOverview(); }
+      catch (err) { toast(err.message, 'err', 8000); }
+    }),
+    running || paused ? item('alert', 'Tuer (SIGKILL)', '.danger', async () => {
+      menu.remove();
+      if (!await confirmBox({ title: `Tuer ${c.name} (SIGKILL) ?`, text: 'Arrêt immédiat sans délai de grâce.', ok: 'Tuer', danger: true })) return;
+      try { await api('POST', `/api/containers/${encodeURIComponent(c.id)}/kill`, { signal: 'SIGKILL' }, { node: cNode }); toast(`${c.name} : SIGKILL envoyé`, 'ok'); await refreshOverview(); }
+      catch (err) { toast(err.message, 'err', 8000); }
+    }) : null,
+    item('x', 'Supprimer', '.danger', async () => {
+      menu.remove();
+      if (!await confirmBox({ title: `Supprimer ${c.name} ?`, text: 'Le conteneur sera supprimé définitivement (ses volumes nommés sont conservés).', ok: 'Supprimer', danger: true })) return;
+      try { await api('DELETE', `/api/containers/${encodeURIComponent(c.id)}?force=1`, undefined, { node: cNode }); toast(`${c.name} : supprimé`, 'ok'); await refreshOverview(); }
+      catch (err) { toast(err.message, 'err', 8000); }
+    }),
+  );
+  document.body.append(menu);
+  const r = anchor.getBoundingClientRect();
+  menu.style.top = Math.min(window.innerHeight - menu.offsetHeight - 10, r.bottom + 6) + 'px';
+  menu.style.left = Math.max(10, Math.min(window.innerWidth - menu.offsetWidth - 10, r.right - menu.offsetWidth)) + 'px';
+  const close = ev => { if (!menu.contains(ev.target)) { menu.remove(); document.removeEventListener('click', close); document.removeEventListener('keydown', onEsc); } };
+  const onEsc = ev => { if (ev.key === 'Escape') { menu.remove(); document.removeEventListener('click', close); document.removeEventListener('keydown', onEsc); } };
+  setTimeout(() => { document.addEventListener('click', close); document.addEventListener('keydown', onEsc); }, 0);
 }
 const dotOf = c => h('span.dot.' + safeDotState(c.health === 'unhealthy' ? 'unhealthy' : c.state), { title: STATE_FR[c.state] || c.state });
 const portChips = (c, n = 3) => [...c.ports.slice(0, n).map(p => h('span.chip.mono', `${p.public}→${p.private}`)), c.ports.length > n ? h('span.chip', `+${c.ports.length - n}`) : null];
@@ -321,11 +366,12 @@ function containerCard(c) {
 const COLS = [
   { key: 'state', label: '', cls: 'c-dot', val: c => (c.state === 'running' ? 0 : 1) },
   { key: 'name', label: 'Nom', cls: 'c-name', val: c => c.name.toLowerCase() },
-  { key: 'project', label: 'Projet', cls: 'c-proj', val: c => (c.project || '~').toLowerCase() },
+  { key: 'project', label: 'Stack', cls: 'c-proj', val: c => (c.project || '~').toLowerCase() },
   { key: 'image', label: 'Image', cls: 'c-img', val: c => c.image.toLowerCase() },
   { key: 'cpu', label: 'CPU', cls: 'c-num', val: c => lastStat(c)?.cpu ?? -1 },
   { key: 'mem', label: 'RAM', cls: 'c-num', val: c => lastStat(c)?.mem ?? -1 },
   { key: 'ports', label: 'Ports', cls: 'c-ports', val: c => c.ports[0]?.public ?? 1e9 },
+  { key: 'nets', label: 'Réseau', cls: 'c-proj', val: c => (c.networks?.[0] || '~').toLowerCase() },
   { key: 'update', label: 'Mise à jour', cls: 'c-upd', val: c => ({ update: 0, error: 1, uptodate: 2, local: 3, pinned: 4 }[c.check?.state] ?? 5) },
   { key: null, label: '', cls: 'c-act' },
 ];
@@ -352,11 +398,12 @@ function containerTable(list) {
     return h('div.trow', { onclick: open, ...kbActivate(open) },
       h('div.c-dot', dotOf(c)),
       h('div.c-name', h('b.tname', c.name), S.node === 'all' && c.nodeName ? h('span.chip.srvtag', c.nodeName) : null, c.auto ? h('span.chip.auto', 'Auto') : null),
-      h('div.c-proj', c.project ? h('span.tag', c.project) : h('span.faint', '—')),
+      h('div.c-proj', c.project ? h('button.tag.tag-link', { type: 'button', title: `Ouvrir la stack ${c.project}`, onclick: e => { e.stopPropagation(); if (c.nodeId && c.nodeId !== S.node) selectNode(c.nodeId); location.hash = `#/stacks/${encodeURIComponent(c.project)}`; } }, c.project) : h('span.faint', '—')),
       h('div.c-img.mono', { title: c.image }, c.image),
       h('div.c-num', running ? pctCpu(last?.cpu, c.nodeCpus) : h('span.faint', '—')),
       h('div.c-num', running ? bytes(last?.mem) : h('span.faint', '—')),
       h('div.c-ports', c.ports.length ? c.ports.map(p => p.public).join(', ') : h('span.faint', '—')),
+      h('div.c-proj.mono', { title: (c.networks || []).join(', ') }, c.networks?.length ? c.networks.slice(0, 2).join(', ') : h('span.faint', '—')),
       h('div.c-upd', h('span.chip' + ucls, ulabel)),
       h('div.c-act.cactions', containerActions(c)));
   });
