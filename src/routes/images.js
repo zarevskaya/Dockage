@@ -11,7 +11,7 @@ module.exports = router => {
     if (node === 'all') {
       const online = agents.listAgents().filter(a => a.online);
       const [localImgs, ...remoteImgs] = await Promise.all([
-        core.listUnusedImages(db.replaced).then(l => l.map(i => ({ ...i, nodeId: 'local', nodeName: 'Local', readOnly: false })), () => []),
+        core.listUnusedImages(db.replaced).then(l => l.map(i => ({ ...i, nodeId: 'local', nodeName: agents.getLocalName(), readOnly: false })), () => []),
         ...online.map(a => agents.call(a.id, 'images.unused', {}, { timeout: FANOUT_TIMEOUT_MS }).then(
           l => (Array.isArray(l) ? l : []).map(i => ({ ...i, nodeId: a.id, nodeName: a.name, readOnly: a.readOnly })),
           () => [],

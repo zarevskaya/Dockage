@@ -166,6 +166,25 @@ function publicAgent(a) {
   };
 }
 
+function getLocalName() {
+  return typeof db.localName === 'string' && AGENT_NAME_RE.test(db.localName) ? db.localName : 'Local';
+}
+
+function setLocalName(raw) {
+  const clean = String(raw || '').trim();
+  if (!clean) {
+    delete db.localName;
+    save();
+    return { name: 'Local', custom: false };
+  }
+  if (!AGENT_NAME_RE.test(clean)) {
+    throw Object.assign(new Error('Nom de serveur invalide (1 à 48 caractères : lettres, chiffres, espace, -, _, .)'), { status: 400 });
+  }
+  db.localName = clean;
+  save();
+  return { name: clean, custom: true };
+}
+
 function listAgents() {
   return Object.values(db.agents)
     .map(publicAgent)
@@ -872,6 +891,8 @@ function closeAll() {
 
 module.exports = {
   createEnrollment,
+  getLocalName,
+  setLocalName,
   listAgents,
   getAgent,
   updateAgent,

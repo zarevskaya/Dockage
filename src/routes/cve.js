@@ -78,8 +78,8 @@ module.exports = router => {
       const online = agents.listAgents().filter(a => a.online && !a.readOnly);
       const tasks = [
         cve.scanAll({ force: true }).then(
-          () => ({ id: 'local', name: 'Local', ok: true }),
-          e => ({ id: 'local', name: 'Local', ok: false, error: e.message }),
+          () => ({ id: 'local', name: agents.getLocalName(), ok: true }),
+          e => ({ id: 'local', name: agents.getLocalName(), ok: false, error: e.message }),
         ),
         ...online.map(a => agents.call(a.id, 'cve.scanAll', { force: true, intervalHours: cfg.intervalHours }).then(
           () => ({ id: a.id, name: a.name, ok: true }),

@@ -48,6 +48,7 @@ async function refreshServersSummary(passive = false) {
     S.serversSummary = r;
     if (r.localAgentImage !== undefined) S.localAgentImage = r.localAgentImage;
     if (Array.isArray(r.agents)) S.agents = r.agents;
+    if (r.local?.label || r.local?.name) S.localName = r.local.label || r.local.name;
     if (r.local && typeof r.local.updates === 'number') S.nodeUpdates.local = r.local.updates;
     for (const a of S.agents) {
       if (typeof a.updates === 'number') S.nodeUpdates[a.id] = a.updates;
@@ -121,7 +122,7 @@ function updateServers() {
     if (canBatch.length >= 2) fill(updAllBtn, icon('sparkles'), `Mettre à jour les agents (${canBatch.length})`);
   }
   const local = sum?.local || {
-    id: 'local', name: 'Serveur local', online: !S.dockerError, readOnly: false,
+    id: 'local', name: S.localName && S.localName !== 'Local' ? S.localName : 'Serveur local', online: !S.dockerError, readOnly: false,
     hostname: S.overview?.host?.name || '', dockerVersion: S.overview?.host?.version || '',
     cpus: S.overview?.host?.cpus || 0, memTotal: S.overview?.host?.mem || 0,
     containers: S.node === 'local' ? (S.overview?.containers?.length ?? null) : null,
@@ -179,7 +180,7 @@ function updateServers() {
     h('div.srvhead',
       h('span.dot.' + (local.online ? 'running' : 'exited')),
       h('div.srvtitle',
-        h('b', 'Serveur local'),
+        h('b', local.name || 'Serveur local'),
         h('span.faint', local.hostname ? `${local.hostname}${local.dockerVersion ? ` · Docker ${local.dockerVersion}` : ''}` : 'Cette machine (socket Docker locale)')),
       h('span.chip.ok', 'Local')),
     serverMetricsBlock(local),
@@ -195,7 +196,20 @@ function updateServers() {
       h('span.chip', 'Connexion directe')),
     h('div.srvfoot',
       h('button.btn.sm.primary', { onclick: () => selectNode('local', 'conteneurs') }, icon('box'), 'Conteneurs'),
-      h('button.btn.sm', { onclick: () => selectNode('local', 'mises-a-jour') }, icon('update'), 'Mises à jour')));
+      h('button.btn.sm', { onclick: () => selectNode('local', 'mises-a-jour') }, icon('update'), 'Mises à jour'),
+      h('span.spacer'),
+      h('button.btn.ghost.sm', {
+        onclick: async () => {
+          const next = await promptServerName(local.name || 'Serveur local');
+          if (!next || next === local.name) return;
+          try {
+            const res = await api('PUT', '/api/servers/local', { name: next });
+            S.localName = res.name || next;
+            toast(`Serveur local renommé en « ${S.localName} »`, 'ok');
+            await refreshServersSummary(false);
+          } catch (er) { toast(er.message, 'err'); }
+        },
+      }, 'Renommer')));
 
   const agentCard = a => {
     const active = S.node === a.id;

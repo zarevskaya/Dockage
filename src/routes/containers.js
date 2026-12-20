@@ -150,16 +150,17 @@ module.exports = router => {
         localInterrupted = loc.interrupted;
         const runningCount = loc.containers.filter(c => c.state === 'running').length;
         const updatesCount = loc.containers.filter(c => c.check?.state === 'update' && !c.self).length;
+        const locName = agents.getLocalName();
         nodes.push({
-          id: 'local', name: 'Local', online: true, readOnly: false,
+          id: 'local', name: locName, online: true, readOnly: false,
           host: localHost, lastCheck: localLastCheck, checking: loc.checking,
           containersCount: loc.containers.length, runningCount, updatesCount,
         });
         for (const c of loc.containers) {
-          containers.push({ ...c, nodeId: 'local', nodeName: 'Local', readOnly: false, nodeCpus: localHost.cpus || 1, nodeMem: localHost.mem || 0 });
+          containers.push({ ...c, nodeId: 'local', nodeName: locName, readOnly: false, nodeCpus: localHost.cpus || 1, nodeMem: localHost.mem || 0 });
         }
       } catch (e) {
-        nodes.push({ id: 'local', name: 'Local', online: false, readOnly: false, error: e.message, containersCount: 0, runningCount: 0, updatesCount: 0 });
+        nodes.push({ id: 'local', name: agents.getLocalName(), online: false, readOnly: false, error: e.message, containersCount: 0, runningCount: 0, updatesCount: 0 });
       }
 
       const agentList = agents.listAgents();

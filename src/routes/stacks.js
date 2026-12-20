@@ -49,7 +49,7 @@ module.exports = router => {
     if (node === 'all') {
       const online = agents.listAgents().filter(a => a.online);
       const localRes = await localStacks.list()
-        .then(r => r.stacks.map(s => ({ ...s, nodeId: 'local', nodeName: 'Local', readOnly: false })))
+        .then(r => r.stacks.map(s => ({ ...s, nodeId: 'local', nodeName: agents.getLocalName(), readOnly: false })))
         .catch(() => []);
       const remoteRes = await Promise.all(online.map(a =>
         agents.call(a.id, 'stacks.list', {}, { timeout: FANOUT_TIMEOUT_MS })
@@ -71,7 +71,7 @@ module.exports = router => {
       const r = await localStacks.list();
       send(200, {
         ...r,
-        stacks: r.stacks.map(s => ({ ...s, nodeId: 'local', nodeName: 'Local', readOnly: false })),
+        stacks: r.stacks.map(s => ({ ...s, nodeId: 'local', nodeName: agents.getLocalName(), readOnly: false })),
       });
     } catch (e) { send(502, { error: e.message }); }
   });
@@ -89,7 +89,7 @@ module.exports = router => {
     }
     try {
       const s = await localStacks.get(clean);
-      send(200, { ...s, nodeId: 'local', nodeName: 'Local', readOnly: false });
+      send(200, { ...s, nodeId: 'local', nodeName: agents.getLocalName(), readOnly: false });
     } catch (e) { send(e.status || 502, { error: e.message }); }
   });
 
@@ -112,9 +112,9 @@ module.exports = router => {
       audit(req, 'stack créée', s.project, 'ok');
       if (body.deploy) {
         const job = await localStacks.action(s.project, 'up');
-        return send(201, { stack: { ...s, nodeId: 'local', nodeName: 'Local' }, job });
+        return send(201, { stack: { ...s, nodeId: 'local', nodeName: agents.getLocalName() }, job });
       }
-      send(201, { stack: { ...s, nodeId: 'local', nodeName: 'Local' } });
+      send(201, { stack: { ...s, nodeId: 'local', nodeName: agents.getLocalName() } });
     } catch (e) { send(e.status || 502, { error: e.message }); }
   }, { maxBody: 2 * 1024 * 1024 });
 
@@ -133,7 +133,7 @@ module.exports = router => {
     try {
       const r = await localStacks.saveFiles(clean, body);
       audit(req, 'stack modifiée', clean, 'ok');
-      send(200, { ...r, nodeId: 'local', nodeName: 'Local', readOnly: false });
+      send(200, { ...r, nodeId: 'local', nodeName: agents.getLocalName(), readOnly: false });
     } catch (e) { send(e.status || 502, { error: e.message }); }
   }, { maxBody: 2 * 1024 * 1024 });
 

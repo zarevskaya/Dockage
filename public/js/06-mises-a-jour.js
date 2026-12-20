@@ -40,7 +40,7 @@ function getBatchJobs() {
         if (S.node !== 'all' && nid !== (S.node || 'local')) continue;
         const name = idx >= 0 ? k.slice(idx + 1) : k;
         const ag = nid !== 'local' ? S.agents.find(a => a.id === nid) : null;
-        list.push({ id: 'pending-' + k, name, nodeId: nid, nodeName: nid === 'local' ? 'Local' : (ag?.name || nid), state: 'queued', progress: 0, phase: 'Lancement…', steps: [], at: Date.now() });
+        list.push({ id: 'pending-' + k, name, nodeId: nid, nodeName: nid === 'local' ? (S.localName || 'Local') : (ag?.name || nid), state: 'queued', progress: 0, phase: 'Lancement…', steps: [], at: Date.now() });
       }
     }
     return list;
@@ -230,7 +230,7 @@ function updateUpdates() {
       const byNode = new Map();
       for (const c of chosen) {
         const nid = c.nodeId || 'local';
-        if (!byNode.has(nid)) byNode.set(nid, { node: nid, nodeName: c.nodeName || (nid === 'local' ? 'Local' : nid), names: [] });
+        if (!byNode.has(nid)) byNode.set(nid, { node: nid, nodeName: c.nodeName || (nid === 'local' ? (S.localName || 'Local') : nid), names: [] });
         byNode.get(nid).names.push(c.name);
       }
       const summaryText = [...byNode.values()].map(g => `${g.nodeName} : ${g.names.join(', ')}`).join(' · ');

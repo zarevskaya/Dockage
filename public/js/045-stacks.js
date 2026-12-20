@@ -293,7 +293,7 @@ async function renderStackDetail(page, project) {
     const [statusLbl, statusCls] = STACK_STATUS_FR[s.status] || [s.status, ''];
     const canAct = !s.self && !s.readOnly;
     const canEdit = canAct && s.hasFile && s.writable;
-    const hostLabel = s.nodeName || (s.nodeId === 'local' ? 'Local' : 'Local');
+    const hostLabel = s.nodeName || (s.nodeId === 'local' ? (S.localName || 'Local') : (S.localName || 'Local'));
     const stackPath = s.dir || s.workingDir || 'Dossier compose introuvable';
     const statusDotState = s.status === 'running' ? 'running' : s.status === 'partial' ? 'restarting' : s.status === 'stopped' ? 'exited' : 'paused';
 
@@ -735,7 +735,7 @@ async function openCreateStackModal() {
   const nameInp = h('input.input', { placeholder: 'ex: mon-service' });
   const rootSel = h('select.input');
   const nodeOptions = [
-    { id: 'local', name: 'Local' },
+    { id: 'local', name: S.localName || 'Local' },
     ...S.agents.filter(a => a.online && !a.readOnly).map(a => ({ id: a.id, name: a.name })),
   ];
   const initialNode = S.node !== 'all' && nodeOptions.some(n => n.id === S.node) ? S.node : 'local';

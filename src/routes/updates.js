@@ -32,8 +32,8 @@ module.exports = router => {
       const online = agents.listAgents().filter(a => a.online);
       const tasks = [
         checks.checkAll().then(
-          () => ({ id: 'local', name: 'Local', ok: true }),
-          e => ({ id: 'local', name: 'Local', ok: false, error: e.message }),
+          () => ({ id: 'local', name: agents.getLocalName(), ok: true }),
+          e => ({ id: 'local', name: agents.getLocalName(), ok: false, error: e.message }),
         ),
         ...online.map(a => agents.call(a.id, 'updates.check', {}, { timeout: 120000 }).then(
           r => { checks.notifyAvailable(a.id, a.name, r); return { id: a.id, name: a.name, ok: true }; },
@@ -104,11 +104,12 @@ module.exports = router => {
       await Promise.all(targets.map(async t => {
         if (t.node === 'local') {
           try {
+            const locName = agents.getLocalName();
             const names = await queueLocalUpdates(t.names, ip);
-            for (const n of names) queued.push({ node: 'local', nodeName: 'Local', name: n });
-            if (names.length) auditParts.push(`[Local] ${names.join(', ')}`);
+            for (const n of names) queued.push({ node: 'local', nodeName: locName, name: n });
+            if (names.length) auditParts.push(`[${locName}] ${names.join(', ')}`);
           } catch (e) {
-            errors.push({ node: 'local', nodeName: 'Local', error: e.message });
+            errors.push({ node: 'local', nodeName: agents.getLocalName(), error: e.message });
           }
           return;
         }
@@ -175,7 +176,7 @@ module.exports = router => {
     const node = nodeOf(q);
     if (node === 'all') {
       const online = agents.listAgents().filter(a => a.online);
-      const localJobs = jobs.list().map(j => ({ ...j, nodeId: 'local', nodeName: 'Local' }));
+      const localJobs = jobs.list().map(j => ({ ...j, nodeId: 'local', nodeName: agents.getLocalName() }));
       const remoteLists = await Promise.all(online.map(a =>
         agents.call(a.id, 'jobs', {}, { timeout: FANOUT_TIMEOUT_MS }).then(
           list => (Array.isArray(list) ? list : []).map(j => ({ ...j, nodeId: a.id, nodeName: a.name })),

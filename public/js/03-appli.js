@@ -3,6 +3,7 @@
 const S = {
   overview: null, stats: {}, host: null, jobs: [], page: null, pageCleanup: null, timers: [],
   node: (() => { try { return sessionStorage.getItem('dockage.node') || 'local'; } catch { return 'local'; } })(),
+  localName: 'Local',
   agents: [],
   serversSummary: null,
   nodeUpdates: {},
@@ -181,7 +182,7 @@ function paintNodeTabs(sel, { showUpdates = false } = {}) {
 
   const items = [
     { id: 'all', name: 'Tous', dot: null, ro: false, count: nodeUpdateCount('all'), title: 'Tous les serveurs (local + distants en ligne)' },
-    { id: 'local', name: 'Local', dot: 'running', ro: false, count: nodeUpdateCount('local'), title: 'Serveur local' },
+    { id: 'local', name: S.localName || 'Local', dot: 'running', ro: false, count: nodeUpdateCount('local'), title: S.localName && S.localName !== 'Local' ? `${S.localName} (local)` : 'Serveur local' },
     ...S.agents.map(a => ({
       id: a.id, name: a.name, dot: a.online ? 'running' : 'exited', ro: !!a.readOnly,
       count: a.online ? nodeUpdateCount(a.id) : 0,
@@ -197,6 +198,7 @@ async function refreshAgents(passive = false) {
     const r = await api('GET', '/api/agents' + (passive ? '?passive=1' : ''));
     if (seq !== REQ_SEQ.agents) return;
     S.agents = Array.isArray(r.agents) ? r.agents : [];
+    if (r.local?.name) S.localName = r.local.name;
     if (r.localAgentImage !== undefined) S.localAgentImage = r.localAgentImage;
     if (r.local && typeof r.local.updates === 'number' && S.node !== 'local' && S.node !== 'all') {
       S.nodeUpdates.local = r.local.updates;
@@ -243,8 +245,9 @@ function renderNav() {
   }
   const activeAgent = S.node !== 'local' ? S.agents.find(a => a.id === S.node) : null;
   if (o?.host) {
+    const hostTitle = activeAgent ? activeAgent.name : (S.localName && S.localName !== 'Local' ? S.localName : o.host.name);
     fill($('#hostcard'), h('span.dot.running'),
-      h('div', h('b', activeAgent ? activeAgent.name : o.host.name),
+      h('div', h('b', hostTitle),
         `${activeAgent ? 'Agent · ' : ''}Docker ${o.host.version}${o.node?.readOnly ? ' · RO' : ''}`));
   } else if (S.dockerError) {
     fill($('#hostcard'), h('span.dot.exited'),

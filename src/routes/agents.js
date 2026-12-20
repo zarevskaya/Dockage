@@ -138,7 +138,17 @@ module.exports = router => {
   router.get('/api/agents', async ({ send }) => {
     const localUpdates = Object.values(db.checks || {}).filter(c => c?.state === 'update' && !c.self).length;
     const localAgentImage = await agents.localAgentImage();
-    send(200, { agents: agents.listAgents(), local: { updates: localUpdates }, localAgentImage });
+    send(200, { agents: agents.listAgents(), local: { name: agents.getLocalName(), updates: localUpdates }, localAgentImage });
+  });
+
+  router.put('/api/servers/local', ({ req, send, body }) => {
+    try {
+      const res = agents.setLocalName(body?.name);
+      audit(req, 'serveur local renommé', res.name, 'ok');
+      send(200, res);
+    } catch (e) {
+      send(e.status || 400, { error: e.message });
+    }
   });
 
   // Tableau de bord de la page « Serveurs » : statistiques en direct (CPU, RAM, disques, conteneurs, màj) de Local + chaque agent.
@@ -155,7 +165,8 @@ module.exports = router => {
         const m = extractMetrics({ containersList: list, hostInfo: info, hostSnap, statsSnap, disksSnap });
         return {
           id: 'local',
-          name: 'Serveur local',
+          name: db.localName || 'Serveur local',
+          label: agents.getLocalName(),
           online: true,
           readOnly: false,
           hostname: info.Name || '',
@@ -166,7 +177,8 @@ module.exports = router => {
       } catch (e) {
         return {
           id: 'local',
-          name: 'Serveur local',
+          name: db.localName || 'Serveur local',
+          label: agents.getLocalName(),
           online: false,
           readOnly: false,
           error: e.message,
