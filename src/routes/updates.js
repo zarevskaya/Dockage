@@ -36,14 +36,21 @@ module.exports = router => {
           e => ({ id: 'local', name: 'Local', ok: false, error: e.message }),
         ),
         ...online.map(a => agents.call(a.id, 'updates.check', {}, { timeout: 120000 }).then(
-          () => ({ id: a.id, name: a.name, ok: true }),
+          r => { checks.notifyAvailable(a.id, a.name, r); return { id: a.id, name: a.name, ok: true }; },
           e => ({ id: a.id, name: a.name, ok: false, error: e.message }),
         )),
       ];
       const results = await Promise.all(tasks);
       return send(200, { results, lastRun: Date.now(), running: false });
     }
-    if (node) { try { return send(200, await agents.call(node, 'updates.check', {}, { timeout: 120000 })); } catch (e) { return failNode(send, e); } }
+    if (node) {
+      try {
+        const a = agents.getAgent(node);
+        const r = await agents.call(node, 'updates.check', {}, { timeout: 120000 });
+        checks.notifyAvailable(node, a?.name || node, r);
+        return send(200, r);
+      } catch (e) { return failNode(send, e); }
+    }
     try { await checks.checkAll(); send(200, checks.status()); } catch (e) { send(502, { error: e.message }); }
   });
 

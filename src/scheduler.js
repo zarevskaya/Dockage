@@ -60,7 +60,9 @@ const check = () => {
   online.forEach((a, i) => {
     const t = setTimeout(() => {
       if (!started) return;
-      agents.call(a.id, 'updates.check', {}, { timeout: 120000 }).catch(() => {});
+      agents.call(a.id, 'updates.check', {}, { timeout: 120000 })
+        .then(r => checks.notifyAvailable(a.id, a.name, r))
+        .catch(() => {});
     }, i * 1500);
     t.unref?.();
   });

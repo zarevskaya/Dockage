@@ -10,6 +10,7 @@ const { db, save, saveDeferred, record } = require('./store');
 const { hostAllowed, clientIp } = require('./net');
 const { acceptUpgrade, rejectUpgrade } = require('./ws');
 const docker = require('./docker');
+const checks = require('./checks');
 const { MUTATING_OPS, IMG_ID_RE } = require('./core');
 
 const ENROLL_TTL_MS = 10 * 60 * 1000;
@@ -197,6 +198,7 @@ function revokeAgent(id) {
   if (!a) throw Object.assign(new Error('Serveur introuvable'), { status: 404 });
   const name = a.name;
   delete db.agents[id];
+  checks.clearNodeNotifications(id);
   save();
   const conn = live.get(id);
   if (conn) {
@@ -602,6 +604,7 @@ function syncOverview(agentId, data) {
   if (!data.checking && !autoCheckInFlight.has(agentId) && live.has(agentId)) {
     autoCheckInFlight.add(agentId);
     call(agentId, 'updates.check', {}, { timeout: 120000 })
+      .then(r => checks.notifyAvailable(agentId, a.name, r))
       .catch(() => {})
       .finally(() => { autoCheckInFlight.delete(agentId); });
   }

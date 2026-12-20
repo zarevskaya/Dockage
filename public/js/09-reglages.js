@@ -175,6 +175,7 @@ async function settingsAlerts(body) {
     from: inp('email.from', v.email.from, { placeholder: 'dockage@mondomaine.fr' }), to: inp('email.to', (v.email.to || []).join(', '), { placeholder: 'moi@mondomaine.fr' }) };
   m.security.value = v.email.security || 'auto';
   const EV = [['login', 'Nouvelle connexion', 'depuis un appareil inconnu'], ['blocked', 'Essais de connexion refusés', 'adresse bloquée, appareil oublié'],
+    ['available', 'Mises à jour disponibles', 'dès qu’une nouvelle image est détectée'],
     ['updates', 'Mises à jour automatiques', 'résumé de la nuit : réussies et ratées'], ['interrupted', 'Mise à jour interrompue', 'trouvée au démarrage de Dockage'], ['disks', 'Disque presque plein', 'au-delà du seuil DISK_ALERT (90 % par défaut)'], ['cve', 'Failles de sécurité (CVE)', 'nouvelle CVE critique ou haute détectée (Trivy)']];
   const ev = Object.fromEntries(EV.map(([k]) => [k, chk('events.' + k, v.events[k])]));
   const current = inp('current', '', { type: 'password', autocomplete: 'current-password' });
