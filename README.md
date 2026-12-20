@@ -6,7 +6,7 @@
 Compatible docker compose, OpenMediaVault, Cosmos, <code>docker run</code> et multi-serveurs.</p>
 
 <p align="center">
-  <a href="https://github.com/zarevskaya/Dockage/releases"><img src="https://img.shields.io/badge/version-0.4.0-blue" alt="Version 0.4.0"></a>
+  <a href="https://github.com/zarevskaya/Dockage/releases"><img src="https://img.shields.io/badge/version-0.5.0-blue" alt="Version 0.5.0"></a>
   <img src="https://img.shields.io/badge/Docker-Compose-2496ED" alt="Docker Compose">
   <img src="https://img.shields.io/badge/Node.js-%E2%89%A522-339933" alt="Node.js >= 22">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-lightgrey" alt="Licence MIT"></a>
@@ -70,28 +70,6 @@ docker compose up -d
 ```
 
 Vos réglages (`.env`) et sauvegardes (`data/`) sont conservés.
-
-### Migration depuis une version précédente (Stacks Compose & Console)
-
-Tout fonctionne **immédiatement** sans rien casser (conteneurs, alertes, mises à jour, *Inspect*, *Console*, liste des stacks par labels Docker).
-
-Pour activer **l'édition, la création et le déploiement de stacks Compose** (sur le serveur central et/ou vos agents distants) :
-
-1. Ajoutez dans votre `.env` (ou directement dans `environment:`) le ou les dossiers contenant vos stacks (séparés par des virgules, quel que soit leur chemin sur le serveur) :
-   ```env
-   STACKS_DIRS=/chemin/vers/vos/stacks
-   ```
-2. Montez chaque dossier **au même chemin absolu en lecture/écriture (1:1)** dans `docker-compose.yml` (central et/ou agent) — indispensable pour que les volumes relatifs `./data:/data` dans vos `compose.yaml` pointent au bon endroit sur l'hôte :
-   ```yaml
-   volumes:
-     - /chemin/vers/vos/stacks:/chemin/vers/vos/stacks:rw
-   ```
-3. Relevez les plafonds pour `docker-compose` standalone si votre fichier compose est ancien :
-   - **Dockage central** : `mem_limit: 384m`, `pids_limit: 192`
-   - **Agent distant** : `mem_limit: 256m`, `pids_limit: 128` *(relevés automatiquement si vous utilisez la mise à jour d'agent en 1 clic)*
-4. Appliquez avec `docker compose pull && docker compose up -d`.
-
-> Si vous utilisez un `docker-socket-proxy` devant Docker, assurez-vous d'avoir `EXEC=1` (pour la console), `NETWORKS=1` et `VOLUMES=1` (pour `compose up/down`).
 
 ---
 
