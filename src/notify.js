@@ -118,17 +118,32 @@ function postJsonPinned(u, addrs, headers, body, timeoutMs = 10000) {
   });
 }
 
-async function gotify({ title, message, priority = 5 }) {
-  const { url } = gotifyCfg(), tok = token();
-  if (!url || !tok) return { ok: false, error: gotifyCfg().secret && !tok ? 'jeton illisible (SECRET_KEY a changé ?) : saisissez-le à nouveau' : 'Gotify n’est pas configuré' };
+async function gotify({ title, message, priority = 5 }, override = null) {
+  const cur = gotifyCfg();
+  let url = cur.url, tok = token();
+  if (override && typeof override === 'object') {
+    if (override.url) {
+      if (typeof override.url === 'string' && /^http:\/\//i.test(override.url.trim())) return { ok: false, error: NOT_HTTPS };
+      url = cleanUrl(override.url);
+      if (!url) return { ok: false, error: 'Adresse de Gotify invalide : attendu https://gotify.mondomaine.fr (sans identifiants ni paramètres)' };
+    }
+    if (override.token) {
+      if (!validToken(override.token)) return { ok: false, error: 'Jeton Gotify invalide' };
+      tok = override.token;
+    } else if (url !== cur.url) {
+      tok = '';
+    }
+  }
+  if (!url || !tok) return { ok: false, error: cur.secret && !tok && url === cur.url ? 'jeton illisible (SECRET_KEY a changé ?) : saisissez-le à nouveau' : 'Gotify n’est pas configuré' };
   if (!/^https:\/\//i.test(url)) return { ok: false, error: NOT_HTTPS };
   const u = new URL(url + '/message');
   const target = await resolveTarget(u.hostname);
   if (target.error) return { ok: false, error: `Gotify : ${target.error}` };
   try {
     // Pas de redirection (https.request ne les suit pas) ; jeton en en-tête (absent des journaux d'un proxy).
+    // User-Agent explicite : sans lui, certains reverse proxies anti-bot (Cosmos, WAF…) répondent 403.
     const r = await postJsonPinned(u, target.addrs,
-      { 'Content-Type': 'application/json', 'X-Gotify-Key': tok },
+      { 'Content-Type': 'application/json', 'User-Agent': 'Dockage', 'X-Gotify-Key': tok },
       JSON.stringify({ title: 'Dockage : ' + title, message, priority }));
     if (r.status >= 200 && r.status < 300) return { ok: true };
     if (r.status >= 300 && r.status < 400)
@@ -143,10 +158,33 @@ async function gotify({ title, message, priority = 5 }) {
   }
 }
 
-async function mail({ title, message }) {
-  const e = emailCfg(), pass = mailPass();
-  if (!e.host) return { ok: false, error: 'L’e-mail n’est pas configuré' };
-  if (e.user && !pass) return { ok: false, error: 'mot de passe illisible (SECRET_KEY a changé ?) : saisissez-le à nouveau' };
+async function mail({ title, message }, override = null) {
+  const cur = emailCfg();
+  let e = cur, pass = mailPass();
+  if (override && typeof override === 'object') {
+    const host = override.host ? String(override.host).trim().toLowerCase() : cur.host;
+    if (host && !validHost(host)) return { ok: false, error: 'Serveur d’envoi invalide : un nom comme smtp.gmail.com' };
+    const port = override.port !== undefined ? Number(override.port) : cur.port;
+    if (!Number.isInteger(port) || port < 1 || port > 65535) return { ok: false, error: 'Port invalide (465 ou 587 le plus souvent)' };
+    const security = override.security !== undefined ? override.security : cur.security;
+    if (!SECURITY.includes(security)) return { ok: false, error: 'Chiffrement invalide' };
+    const user = override.user !== undefined ? String(override.user).trim() : cur.user;
+    const from = override.from ? String(override.from).trim() : cur.from;
+    if (from && !validAddress(from)) return { ok: false, error: 'Adresse d’expédition invalide' };
+    const to = override.to !== undefined
+      ? (Array.isArray(override.to) ? override.to : String(override.to).split(/[\s,;]+/).filter(Boolean))
+      : cur.to;
+    if (to.length > 10 || to.some(a => !validAddress(a))) return { ok: false, error: 'Destinataire invalide (10 adresses au plus, séparées par des virgules)' };
+    e = { ...cur, host, port, security, user, from, to };
+    if (override.pass) {
+      if (!validPass(override.pass)) return { ok: false, error: 'Mot de passe invalide' };
+      pass = override.pass;
+    } else if (e.host !== cur.host || e.user !== cur.user) {
+      pass = '';
+    }
+  }
+  if (!e.host || !e.from || !e.to?.length) return { ok: false, error: 'L’e-mail n’est pas configuré' };
+  if (e.user && !pass) return { ok: false, error: cur.secret && e.host === cur.host && e.user === cur.user ? 'mot de passe illisible (SECRET_KEY a changé ?) : saisissez-le à nouveau' : 'Indiquez le mot de passe du compte d’envoi' };
   const target = await resolveTarget(e.host);
   if (target.error) return { ok: false, error: `serveur d’envoi : ${target.error}` };
   return sendMail({ host: e.host, lookup: pinnedLookup(target.addrs), port: e.port, security: e.security, user: e.user, pass, from: e.from, to: e.to,
@@ -159,8 +197,9 @@ const CHANNELS = [
   { id: 'email', label: 'e-mail', on: emailActive, send: mail },
 ];
 
-// Message d'essai sur un canal, avec les réglages enregistrés (même s'il n'est pas encore activé).
-const sendTest = channel => (channel === 'gotify' ? gotify : mail)({ title: 'Essai', message: 'Ceci est une alerte d’essai de Dockage. Si vous la lisez, tout fonctionne.' });
+// Message d'essai sur un canal, avec les réglages saisis (ou ceux enregistrés).
+const sendTest = (channel, override = null) => (channel === 'gotify' ? gotify : mail)(
+  { title: 'Essai', message: 'Ceci est une alerte d’essai de Dockage. Si vous la lisez, tout fonctionne.' }, override);
 
 // Alerte sur chaque canal actif, si l'évènement est coché. Un échec est noté au journal, au plus une fois par heure et par canal.
 const lastFail = {};

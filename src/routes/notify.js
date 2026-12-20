@@ -31,7 +31,8 @@ module.exports = router => {
     if (!['gotify', 'email'].includes(body.channel)) return send(400, { error: 'Canal inconnu' });
     if (Date.now() - lastTest < TEST_GAP) return send(429, { error: 'Patientez quelques secondes entre deux essais' });
     lastTest = Date.now();
-    const r = await notify.sendTest(body.channel);
+    const override = body.channel === 'gotify' ? body.gotify : body.email;
+    const r = await notify.sendTest(body.channel, override);
     audit(req, 'essai d’alerte', `${body.channel === 'gotify' ? 'Gotify' : 'e-mail'} : ${r.ok ? 'envoyé' : r.error}`, r.ok ? 'ok' : 'err');
     send(r.ok ? 200 : 502, r.ok ? {} : { error: r.error });
   });

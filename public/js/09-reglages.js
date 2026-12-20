@@ -180,8 +180,12 @@ async function settingsAlerts(body) {
   const current = inp('current', '', { type: 'password', autocomplete: 'current-password' });
   const go = h('button.btn.primary', { type: 'submit' }, 'Enregistrer');
   const tryBtn = (channel, label) => h('button.btn.sm', { type: 'button', onclick: async e => {
+    const payload = channel === 'gotify'
+      ? { channel, gotify: { url: g.url.value.trim(), ...(g.token.value && { token: g.token.value }) } }
+      : { channel, email: { host: m.host.value.trim(), port: +m.port.value, security: m.security.value, user: m.user.value.trim(),
+          ...(m.pass.value && { pass: m.pass.value }), from: m.from.value.trim(), to: m.to.value.split(/[\s,;]+/).filter(Boolean) } };
     await busy(e.currentTarget, async () => {
-      try { await api('POST', '/api/notify/test', { channel }); toast(`${label} : essai envoyé, vérifiez sa réception`, 'ok'); }
+      try { await api('POST', '/api/notify/test', payload); toast(`${label} : essai envoyé, vérifiez sa réception`, 'ok'); }
       catch (x) { toast(`${label} : ${x.message}`, 'err', 10000); }
     });
   } }, `Essayer ${label}`);
@@ -210,7 +214,7 @@ async function settingsAlerts(body) {
     h('div.field', sw(g.enabled, 'Envoyer les alertes à Gotify')),
     h('div.field', h('label', 'Adresse de Gotify'), g.url),
     h('div.field', h('label', 'Jeton de l’application'), g.token),
-    h('div.row', { style: 'margin-bottom:22px' }, tryBtn('gotify', 'Gotify'), h('span.faint', { style: 'font-size:12px' }, 'avec les réglages enregistrés')),
+    h('div.row', { style: 'margin-bottom:22px' }, tryBtn('gotify', 'Gotify'), h('span.faint', { style: 'font-size:12px' }, 'teste les réglages ci-dessus')),
     h('h3', icon('alert'), 'E-mail'),
     h('p.muted', { style: 'font-size:13px;margin-bottom:10px' }, 'Gmail, iCloud, Outlook : utilisez un « mot de passe d’application », jamais votre mot de passe habituel.'),
     h('div.field', sw(m.enabled, 'Envoyer les alertes par e-mail')),
@@ -220,7 +224,7 @@ async function settingsAlerts(body) {
     h('div.field', h('label', 'Mot de passe'), m.pass),
     h('div.field', h('label', 'Expéditeur'), m.from),
     h('div.field', h('label', 'Destinataires (séparés par des virgules)'), m.to),
-    h('div.row', { style: 'margin-bottom:22px' }, tryBtn('email', 'l’e-mail'), h('span.faint', { style: 'font-size:12px' }, 'avec les réglages enregistrés')),
+    h('div.row', { style: 'margin-bottom:22px' }, tryBtn('email', 'l’e-mail'), h('span.faint', { style: 'font-size:12px' }, 'teste les réglages ci-dessus')),
     h('h3', icon('check'), 'Quelles alertes ?'),
     EV.map(([k, t, hint]) => h('div.field', h('label.switch', ev[k], h('span.t'), h('span', h('b', t), h('span.faint', { style: 'font-size:12px' }, ' · ' + hint))))),
     h('div.field', { style: 'margin-top:18px' }, h('label', 'Mot de passe de Dockage, pour enregistrer'), current),
