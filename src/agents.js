@@ -135,7 +135,7 @@ function publicAgent(a) {
   const suAge = su ? Date.now() - (su.end || su.at) : Infinity;
   const suVisible = !!(su && (
     su.state === 'running' || su.state === 'reconnecting'
-    || (su.state === 'ok' && suAge < 10000)
+    || (su.state === 'ok' && suAge < 4000)
     || (su.state === 'err' && suAge < 60000)
   ));
   return {
