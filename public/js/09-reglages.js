@@ -455,6 +455,7 @@ function openSelfUpdateModal() {
 
   const submit = async ev => {
     ev.preventDefault();
+    if (updating) return;
     errEl.hidden = true;
     updating = true;
     cancelBtn.disabled = true;
@@ -477,7 +478,6 @@ function openSelfUpdateModal() {
         }
         pwIn.disabled = true;
         codeIn.disabled = true;
-        submitBtn.disabled = true;
         // Coupe le polling en arrière-plan pendant le redémarrage pour éviter les 401 parasites avant location.reload().
         pollActive = false;
         for (const s of S.timers) { if (typeof s === 'function') s(); else clearInterval(s); }
@@ -493,6 +493,11 @@ function openSelfUpdateModal() {
         errEl.hidden = false;
       }
     });
+    // busy() réactive le bouton dans son finally : on le verrouille tant que le redémarrage est en cours.
+    if (updating) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Mise à jour en cours…';
+    }
   };
 
   const form = h('form', { onsubmit: submit },
