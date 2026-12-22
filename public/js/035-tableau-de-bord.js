@@ -14,6 +14,7 @@ function renderDashboard() {
     h('div#dash-body', h('div.skel', { style: 'height:220px' }))));
   paintNodeTabs('#dashtabs', { showUpdates: true });
   updateDashboard();
+  refreshStats();
   loadDashboardExtras(false);
 }
 
@@ -94,29 +95,33 @@ function updateDashboard() {
       onlineAgents === S.agents.length ? 'Tous en ligne' : `${plural(S.agents.length - onlineAgents, 'hors ligne', 'hors ligne')}`,
       onlineAgents < S.agents.length ? 'warn' : 'ok', '#/serveurs') : null);
 
-  // 2. Ressources système + Disques
-  const host = S.host;
-  const statsEntries = Object.entries(S.stats || {});
-  const totalRamUsed = statsEntries.reduce((acc, [, st]) => acc + (st?.mem || 0), 0);
-  const totalMemHost = o.host?.memTotal || 0;
-  const totalCpuDocker = statsEntries.reduce((acc, [, st]) => acc + (st?.cpu || 0), 0);
-  const hostCpuPct = host?.total ?? cpuShare(totalCpuDocker);
-  const ramPct = totalMemHost ? (totalRamUsed / totalMemHost) * 100 : 0;
-  const disks = (S.disks?.disks || []).slice(0, 4);
+  // 2. Ressources système + Disques (mêmes structures que 04-conteneurs.js : S.stats[id] = tableau d'historique,
+  //    S.host.history.at(-1) = { total, cores, mem }, S.disks.list = [{ name, size, free, pct }]).
+  const nas = !isAll && S.host?.history?.length ? S.host.history.at(-1) : null;
+  const lastStats = Object.values(S.stats || {}).map(x => Array.isArray(x) ? x.at(-1) : x).filter(Boolean);
+  const totalRamDocker = lastStats.reduce((acc, st) => acc + (st?.mem || 0), 0);
+  const totalCpuDocker = lastStats.reduce((acc, st) => acc + (st?.cpu || 0), 0);
+  const hasNasCpu = nas && Number.isFinite(nas.total);
+  const hostCpuPct = hasNasCpu ? nas.total : cpuShare(totalCpuDocker);
+  const hasNasRam = nas && S.host.memTotal > 0 && Number.isFinite(nas.mem);
+  const ramTotal = hasNasRam ? S.host.memTotal : (o.host?.mem || 0);
+  const ramUsed = hasNasRam ? nas.mem : totalRamDocker;
+  const ramPct = ramTotal ? (ramUsed / ramTotal) * 100 : 0;
+  const disks = !isAll ? [...(S.disks?.list || [])].sort((a, b) => b.pct - a.pct).slice(0, 4) : [];
 
   const resCard = h('section.dash-card.glass',
     h('div.dash-card-head', h('h3', icon('cpu'), 'Ressources système'),
       h('a.dash-link', { href: '#/conteneurs' }, 'Détails →')),
     h('div.dash-res-list',
-      dashMetricBar(host?.total != null ? 'Processeur hôte' : 'CPU conteneurs', pct(hostCpuPct), hostCpuPct),
-      dashMetricBar('Mémoire conteneurs', totalMemHost ? `${bytes(totalRamUsed)} / ${bytes(totalMemHost)}` : bytes(totalRamUsed), ramPct),
-      ...disks.map(d => dashMetricBar(`Disque ${d.mount}`, `${bytes(d.used)} / ${bytes(d.total)} (${Math.round(d.pct)} %)`, d.pct)),
-      !disks.length && !isAll ? h('p.faint', { style: 'font-size:12px;margin:4px 0 0' }, 'Statistiques disque en cours de chargement…') : null));
+      dashMetricBar(hasNasCpu ? 'Processeur hôte' : 'CPU conteneurs', pct(hostCpuPct), hostCpuPct),
+      dashMetricBar(hasNasRam ? 'Mémoire hôte' : 'Mémoire conteneurs', ramTotal ? `${bytes(ramUsed)} / ${bytes(ramTotal)}` : bytes(ramUsed), ramPct),
+      ...disks.map(d => dashMetricBar(`Disque ${d.name}`, `${bytes(d.free)} libres sur ${bytes(d.size, 0)} (${pct(d.pct)})`, d.pct, d.pct >= (S.disks?.alert || 90) ? 'err' : '')),
+      !disks.length && !isAll && !S.disks ? h('p.faint', { style: 'font-size:12px;margin:4px 0 0' }, 'Statistiques disque en cours de chargement…') : null));
 
   // 3. Top conteneurs consommateurs (CPU / RAM)
   const enriched = running.map(c => {
-    const key = isAll && c.nodeId ? `${c.nodeId}:${c.id}` : c.id;
-    const st = S.stats[key] || S.stats[c.id] || S.stats[c.name] || null;
+    const arr = S.stats[c.id];
+    const st = Array.isArray(arr) ? arr.at(-1) : arr;
     return { c, cpu: st?.cpu ?? 0, mem: st?.mem ?? 0 };
   }).sort((a, b) => (b.mem - a.mem) || (b.cpu - a.cpu)).slice(0, 6);
 
@@ -129,7 +134,7 @@ function updateDashboard() {
           h('span.dot.running'),
           h('span.dash-top-name', c.name, isAll && c.nodeName ? h('span.chip.srvtag', c.nodeName) : null),
           h('span.dash-top-vals.mono',
-            h('span', pctCpu(cpu)),
+            h('span', pctCpu(cpu, c.nodeCpus)),
             h('span.faint', '·'),
             h('b', bytes(mem))))))
       : h('p.faint', { style: 'font-size:13px;margin:6px 0 0' }, 'Aucun conteneur actif.'));
