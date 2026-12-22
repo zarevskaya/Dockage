@@ -17,7 +17,7 @@ function renderSettings(sub) {
     h('span.settext', h('b', c.title), h('span', c.hint)),
     c.alert?.() ? h('span.setalert', { title: 'À regarder' }) : null)));
   const body = h('div.setbody#setbody');
-  $('#page').append(h('div.page', pageHead('Réglages'), h('div.settings', nav, body)));
+  $('#page').append(h('div.page', pageHead('Réglages', typeof APP_VERSION === 'string' && APP_VERSION ? `Dockage v${APP_VERSION}` : ''), h('div.settings', nav, body)));
   body.append(h('div.sethead', h('h2', cat.title), h('p.muted', cat.hint)));
   cat.render(body);
 }
@@ -52,6 +52,7 @@ function settingsAccount(body) {
 
 // Page d'accueil ouverte après connexion (enregistrée dans db.json : suit sur tous les appareils).
 const START_PAGE_OPTS = [
+  ['tableau-de-bord', 'Tableau de bord', 'Synthèse de l’état global, ressources, alertes et activité récente.'],
   ['conteneurs', 'Conteneurs', 'Vue d’ensemble des conteneurs, CPU, mémoire et disques.'],
   ['stacks', 'Stacks', 'Gestion des stacks Docker Compose, éditeur YAML et .env.'],
   ['mises-a-jour', 'Mises à jour', 'Nouvelles versions disponibles et mises à jour automatiques.'],

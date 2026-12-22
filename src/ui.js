@@ -109,7 +109,7 @@ function reset() {
 }
 
 // Page d'accueil ouverte après connexion (« last » = garder le dernier onglet affiché dans l'adresse).
-const START_PAGES = ['conteneurs', 'stacks', 'mises-a-jour', 'securite', 'nettoyage', 'serveurs', 'activite', 'reglages', 'last'];
+const START_PAGES = ['tableau-de-bord', 'conteneurs', 'stacks', 'mises-a-jour', 'securite', 'nettoyage', 'serveurs', 'activite', 'reglages', 'last'];
 const getStartPage = () => START_PAGES.includes(db.startPage) ? db.startPage : 'conteneurs';
 function setStartPage(v) {
   if (!START_PAGES.includes(v)) throw Object.assign(new Error('Page d’accueil inconnue'), { status: 400 });

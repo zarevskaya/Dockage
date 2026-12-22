@@ -1,7 +1,7 @@
 /* Page « Mises à jour » : ce qui peut être mis à jour (sur tous les serveurs ou par serveur), fenêtre pop-up unifiée de progression, réglage automatique, historique. */
 
 // Mises à jour décochées par vous (clé « nodeId:nom » ; les nouvelles sont cochées d'office). Gardé le temps de la visite.
-const UP = { off: new Set(), batch: null, modalOpen: false, modalEl: null, modalKey: null, modalSig: '' };
+const UP = { off: new Set(), batch: null, modalOpen: false, modalEl: null, modalKey: null, modalSig: '', autoCloseTimer: null };
 const upKey = c => `${c.nodeId || S.node || 'local'}:${c.name}`;
 const jobKey = j => `${j.nodeId || S.node || 'local'}:${j.name}`;
 
@@ -64,6 +64,7 @@ function batchStats(batchJobs) {
 }
 
 function closeUpdateModal(clearBatch = false) {
+  if (UP.autoCloseTimer) { clearTimeout(UP.autoCloseTimer); UP.autoCloseTimer = null; }
   UP.modalOpen = false;
   UP.modalSig = '';
   if (UP.modalEl) { UP.modalEl.remove(); UP.modalEl = null; }
@@ -139,6 +140,8 @@ function syncUpdateModal() {
 
   const headIcon = st.allDone ? (st.errCount ? 'alert' : 'check') : 'sparkles';
   const barCls = st.allDone ? (st.errCount ? 'lg warn' : 'lg ok') : 'lg';
+  const isSingle = st.total === 1;
+  const autoClosing = st.allDone && st.errCount === 0;
   const closeBtn = h('button.btn' + (st.allDone ? '.primary' : '.ghost'), {
     type: 'button',
     onclick: () => closeUpdateModal(st.allDone),
@@ -148,13 +151,29 @@ function syncUpdateModal() {
     h('div.upm-head',
       h('div.upm-icon' + (st.allDone ? (st.errCount ? '.err' : '.ok') : ''), icon(headIcon)),
       h('div.upm-title', h('h3', title), h('p.faint', subtitle)),
-      h('span.upprog-pct', `${st.globalPct} %`)),
-    progressBar(st.globalPct, barCls),
+      !isSingle ? h('span.upprog-pct', `${st.globalPct} %`) : null),
+    !isSingle ? progressBar(st.globalPct, barCls) : null,
     h('div.upm-list', ordered.map(itemView)),
     h('div.upm-foot',
-      !st.allDone ? h('span.faint', { style: 'font-size:12px' }, 'Vous pouvez réduire : les mises à jour continuent en arrière-plan.') : h('span'),
+      !st.allDone
+        ? h('span.faint', { style: 'font-size:12px' }, 'Vous pouvez réduire : les mises à jour continuent en arrière-plan.')
+        : autoClosing
+          ? h('span.faint', { style: 'font-size:12px' }, 'Fermeture automatique…')
+          : h('span'),
       closeBtn),
   ];
+
+  if (autoClosing) {
+    if (!UP.autoCloseTimer) {
+      UP.autoCloseTimer = setTimeout(() => {
+        UP.autoCloseTimer = null;
+        if (UP.modalOpen) closeUpdateModal(true);
+      }, 2200);
+    }
+  } else if (UP.autoCloseTimer) {
+    clearTimeout(UP.autoCloseTimer);
+    UP.autoCloseTimer = null;
+  }
 
   if (!UP.modalEl || !UP.modalEl.isConnected) {
     const card = h('div.box.glass.upm-box');

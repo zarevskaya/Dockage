@@ -10,6 +10,7 @@ const S = {
   open: (() => { try { return JSON.parse(localStorage.getItem('dockage.groups') || '{}') || {}; } catch { return {}; } })(),
 };
 const PAGES = {
+  'tableau-de-bord': { title: 'Tableau de bord', icon: 'dashboard', render: () => renderDashboard() },
   conteneurs: { title: 'Conteneurs', icon: 'box', render: () => renderContainers() },
   stacks: { title: 'Stacks', icon: 'layers', render: sub => renderStacks(sub) },
   'mises-a-jour': { title: 'Mises à jour', icon: 'update', render: () => renderUpdates() },
@@ -19,7 +20,7 @@ const PAGES = {
   activite: { title: 'Activité', icon: 'activity', render: () => renderActivity() },
   reglages: { title: 'Réglages', icon: 'settings', render: sub => renderSettings(sub) },
 };
-const START_PAGES = ['conteneurs', 'stacks', 'mises-a-jour', 'securite', 'nettoyage', 'serveurs', 'activite', 'reglages', 'last'];
+const START_PAGES = ['tableau-de-bord', 'conteneurs', 'stacks', 'mises-a-jour', 'securite', 'nettoyage', 'serveurs', 'activite', 'reglages', 'last'];
 function startPage() {
   const fromSrv = S.overview?.startPage;
   if (START_PAGES.includes(fromSrv)) { try { localStorage.setItem('dockage.startPage', fromSrv); } catch {} return fromSrv; }
@@ -83,7 +84,9 @@ async function startApp({ afterLogin = false } = {}) {
   loadUi();
   const app = clear($('#app'));
   const nav = h('nav.navlist');
-  const side = h('aside.side', h('div.brand', logoSvg(), h('div', h('b#brand-name', brandName()), h('small#brand-sub', brandSub('Gestion des conteneurs')))),
+  const side = h('aside.side', h('div.brand', logoSvg(), h('div.brand-txt',
+      h('div.brand-line', h('b#brand-name', brandName()), typeof APP_VERSION === 'string' && APP_VERSION ? h('span.ver-badge', 'v' + APP_VERSION) : null),
+      h('small#brand-sub', brandSub('Gestion des conteneurs')))),
     nav,
     h('div.side-foot', unsafeHttp() ? h('button.httpwarn', { onclick: riskModal, title: 'Pourquoi c’est risqué' }, icon('alert'), 'Connexion non chiffrée') : null,
       h('div.hostcard#hostcard'), h('button.btn.ghost.sm', { onclick: logout }, icon('logout'), 'Se déconnecter')));
@@ -104,7 +107,7 @@ async function startApp({ afterLogin = false } = {}) {
   pollActive = true;
   S.timers.push(schedulePoll(() => refreshOverview(true), 5000));
   S.timers.push(schedulePoll(() => refreshAgents(true), 10000));
-  S.timers.push(schedulePoll(() => { if (S.page === 'conteneurs' || S.drawer) return refreshStats(); }, 3000));
+  S.timers.push(schedulePoll(() => { if (S.page === 'conteneurs' || S.page === 'tableau-de-bord' || S.drawer) return refreshStats(); }, 3000));
   S.timers.push(schedulePoll(() => { if (S.page === 'serveurs' && typeof refreshServersSummary === 'function') return refreshServersSummary(true); }, 5000));
   let jobTick = 0;
   S.timers.push(schedulePoll(() => {
@@ -145,7 +148,7 @@ function selectNode(nodeId, goPage = false) {
     const dest = typeof goPage === 'string' && PAGES[goPage] ? goPage : 'conteneurs';
     if (S.page !== dest) location.hash = '#/' + dest;
     else route();
-  } else if (changed && (S.page === 'conteneurs' || S.page === 'stacks' || S.page === 'mises-a-jour' || S.page === 'securite' || S.page === 'nettoyage')) {
+  } else if (changed && (S.page === 'tableau-de-bord' || S.page === 'conteneurs' || S.page === 'stacks' || S.page === 'mises-a-jour' || S.page === 'securite' || S.page === 'nettoyage')) {
     route();
   }
 }
@@ -222,6 +225,7 @@ async function refreshAgents(passive = false) {
   if (S.page === 'mises-a-jour') { if (typeof updateUpdates === 'function') updateUpdates(); else paintNodeTabs('#uptabs', { showUpdates: true }); }
   if (S.page === 'securite') { if (typeof updateSecurity === 'function') updateSecurity(); else paintNodeTabs('#sectabs'); }
   if (S.page === 'conteneurs') paintNodeTabs('#ctabs');
+  if (S.page === 'tableau-de-bord' && typeof updateDashboard === 'function') updateDashboard();
   if (S.page === 'stacks' && typeof paintNodeTabs === 'function') paintNodeTabs('#stacktabs');
   if (S.page === 'nettoyage') paintNodeTabs('#cltabs');
 }
@@ -292,6 +296,7 @@ async function refreshOverview(passive = false) {
   }
   if (!S.nav) return;
   renderNav();
+  if (S.page === 'tableau-de-bord' && typeof updateDashboard === 'function') updateDashboard();
   if (S.page === 'conteneurs') updateContainers();
   if (S.page === 'mises-a-jour') updateUpdates();
   if (S.page === 'securite' && typeof updateSecurity === 'function') updateSecurity();
@@ -300,7 +305,8 @@ async function refreshStats() {
   const targetNode = S.node;
   const seq = ++REQ_SEQ.stats;
   // Processeur du NAS entier (voir src/hostcpu.js) : facultatif, la page marche sans (hors mode Tous).
-  const host = S.page === 'conteneurs' && targetNode !== 'all' ? api('GET', '/api/host?passive=1').catch(() => null) : null;
+  const wantHost = (S.page === 'conteneurs' || S.page === 'tableau-de-bord') && targetNode !== 'all';
+  const host = wantHost ? api('GET', '/api/host?passive=1').catch(() => null) : null;
   try {
     const data = await api('GET', '/api/stats?passive=1');
     if (S.node !== targetNode || seq !== REQ_SEQ.stats) return;
@@ -312,12 +318,13 @@ async function refreshStats() {
     S.host = hVal ?? S.host;
   }
   // Disques : la place change lentement, une fois toutes les 30 secondes suffit (hors mode Tous).
-  if (S.page === 'conteneurs' && targetNode !== 'all' && !(Date.now() - (S.disksAt || 0) < 30e3)) {
+  if (wantHost && !(Date.now() - (S.disksAt || 0) < 30e3)) {
     S.disksAt = Date.now();
     const dVal = await api('GET', '/api/disks?passive=1').catch(() => null);
     if (S.node !== targetNode || seq !== REQ_SEQ.stats) return;
     S.disks = dVal ?? S.disks;
   }
+  if (S.page === 'tableau-de-bord' && typeof updateDashboard === 'function') updateDashboard();
   if (S.page === 'conteneurs') updateContainers();
   if (S.drawer) S.drawer.onStats?.();
 }
@@ -342,6 +349,7 @@ async function refreshJobs() {
   }
   if (finished) { refreshOverview(true); refreshAgents(true); }
   if (typeof syncUpdateModal === 'function') syncUpdateModal();
+  if (S.page === 'tableau-de-bord' && typeof updateDashboard === 'function') updateDashboard();
   if (S.page === 'mises-a-jour') updateUpdates();
   if (S.page === 'conteneurs') updateContainers();
   if (S.page === 'securite' && typeof updateSecurity === 'function') updateSecurity();

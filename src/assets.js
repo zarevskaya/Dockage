@@ -2,6 +2,7 @@
 /* Fichiers de l'interface : lus et compressés une seule fois au démarrage, puis servis depuis la mémoire.
    L'ETag permet au navigateur de garder sa copie : un rechargement ne coûte qu'un « 304 Not Modified ». */
 const fs = require('fs'), path = require('path'), crypto = require('crypto'), zlib = require('zlib');
+const { version: APP_VERSION } = require('../package.json');
 const { RULES, fatal } = require('./util');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -37,7 +38,7 @@ function bundle() {
     }
   });
   const rules = { username: RULES.username.source, usernameHelp: RULES.usernameHelp, passwordMin: RULES.passwordMin };
-  return Buffer.from(`'use strict';\nconst RULES = ${JSON.stringify(rules)};\n` + parts.join('\n'));
+  return Buffer.from(`'use strict';\nconst APP_VERSION = ${JSON.stringify(APP_VERSION)};\nconst RULES = ${JSON.stringify(rules)};\n` + parts.join('\n'));
 }
 
 const assets = new Map([...Object.entries(FILES), ['/app.js', [bundle, 'text/javascript']]].map(([url, [file, type]]) => {

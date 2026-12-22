@@ -4,13 +4,33 @@
    - Fiche stack : services/conteneurs, éditeur Compose & .env* (masquage des secrets + validation YAML),
      actions (Up/Deploy, Stop, Restart, Pull, Update, Down avec options), logs agrégés temps réel. */
 
-const STACK_FILTER = { query: '', status: 'all' };
+const STACK_VIEWS = { liste: ['rows', 'Lignes'], cartes: ['grid', 'Cartes'] };
+const STACK_FILTER = {
+  query: '', status: 'all',
+  view: (() => { try { const v = localStorage.getItem('dockage.stacksView'); return STACK_VIEWS[v] ? v : 'liste'; } catch { return 'liste'; } })(),
+};
 const STACK_STATUS_FR = {
   running: ['Running', 'ok'],
   partial: ['Partial', 'warn'],
   stopped: ['Stopped', 'err'],
   orphaned: ['Orphaned', 'auto'],
 };
+
+function paintStacksViewOpts() {
+  const box = $('#stacks-viewopts'); if (!box) return;
+  fill(box, h('div.seg.views', { role: 'radiogroup', 'aria-label': 'Affichage des stacks' },
+    Object.entries(STACK_VIEWS).map(([k, [ic, label]]) =>
+      h('button.viewbtn' + (STACK_FILTER.view === k ? '.on' : ''), {
+        type: 'button', title: `Vue ${label.toLowerCase()}`, 'aria-label': `Vue ${label.toLowerCase()}`,
+        role: 'radio', 'aria-checked': String(STACK_FILTER.view === k),
+        onclick: () => {
+          STACK_FILTER.view = k;
+          try { localStorage.setItem('dockage.stacksView', k); } catch {}
+          paintStacksViewOpts();
+          paintStacksList();
+        },
+      }, icon(ic), h('span.vlabel', label)))));
+}
 
 function renderStacks(sub) {
   const page = $('#page');
@@ -42,10 +62,11 @@ function renderStacks(sub) {
     pageHead('Stacks', h('span#stacks-sub', 'Découverte Compose (local & agents)'), refreshBtn, newBtn),
     h('div#stacktabs'),
     h('div#stacks-notice'),
-    h('div.toolbar', search, seg, h('span.spacer')),
+    h('div.toolbar', search, seg, h('span.spacer'), h('div.viewopts#stacks-viewopts')),
     h('div#stacks-list', h('div.skel', { style: 'height:140px' }))));
 
   paintNodeTabs('#stacktabs');
+  paintStacksViewOpts();
   loadStacksList();
 }
 
@@ -103,9 +124,43 @@ function paintStacksList() {
     return;
   }
 
+  if (STACK_FILTER.view === 'liste') {
+    const rows = list.map(s => {
+      const [lbl, cls] = STACK_STATUS_FR[s.status] || [s.status, ''];
+      const open = () => {
+        if (S.node === 'all' && s.nodeId && s.nodeId !== 'all') {
+          S.node = s.nodeId;
+          try { sessionStorage.setItem('dockage.node', s.nodeId); } catch {}
+          S.overview = null; S.stats = {}; S.jobs = [];
+          refreshOverview();
+        }
+        location.hash = `#/stacks/${encodeURIComponent(s.project)}`;
+      };
+      const warnFlags = [
+        s.mountMismatch ? h('span.chip.warn', { title: 'Le chemin monté diffère de com.docker.compose.project.working_dir' }, 'Montage ≠') : null,
+        s.hasFile && !s.writable ? h('span.chip', { title: 'Fichier non modifiable par PUID/PGID' }, 'Lecture seule') : null,
+        s.self ? h('span.chip.auto', 'Protégée') : null,
+      ];
+      return h('div.srow', { onclick: open, tabIndex: 0, role: 'button', onkeydown: e => { if (e.key === 'Enter') open(); } },
+        h('div.srow-main',
+          h('span.dot.' + (s.status === 'running' ? 'running' : s.status === 'partial' ? 'restarting' : 'exited')),
+          h('div.srow-info',
+            h('div.srow-title', h('b', s.project), S.node === 'all' && s.nodeName ? h('span.chip.srvtag', s.nodeName) : null),
+            h('div.srow-path.mono.faint', s.dir || s.workingDir || 'Dossier compose introuvable'))),
+        h('div.srow-meta',
+          h('span.srow-cnt', `${s.runningCount}/${s.totalCount} actif${s.totalCount > 1 ? 's' : ''}`),
+          s.composeFile ? h('span.chip.mono', s.composeFile) : h('span.faint', 'sans fichier'),
+          s.envFiles?.length ? h('span.chip', `${s.envFiles.length} .env`) : null,
+          ...warnFlags,
+          h('span.chip.' + cls, lbl),
+          icon('chevron', 'srow-chev')));
+    });
+    fill(box, h('div.stack-rows.glass', rows));
+    return;
+  }
+
   const cards = list.map(s => {
     const [lbl, cls] = STACK_STATUS_FR[s.status] || [s.status, ''];
-    const srvNode = s.nodeId || S.node || 'local';
     const open = () => {
       if (S.node === 'all' && s.nodeId && s.nodeId !== 'all') {
         S.node = s.nodeId;
