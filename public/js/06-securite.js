@@ -1,6 +1,6 @@
 /* Page « Sécurité » : vue d'ensemble des failles CVE (Trivy), jauge de gravité globale, tuiles et liste consolidée multi-serveurs. */
 
-const SEC = { query: '', filter: 'all', poll: null };
+const SEC = { query: '', filter: 'all', poll: null, helpOpen: false };
 
 function renderSecurity() {
   const page = $('#page');
@@ -202,7 +202,10 @@ function updateSecurity() {
         h('p.faint', { style: 'font-size:12.5px' }, `Image en cours : ${cveSt.current?.imageRef || 'préparation…'}${cveSt.queued ? ` · ${cveSt.queued} en file d’attente` : ''}`)));
   })() : null;
 
-  const helpBox = h('details.sec-help.glass',
+  const helpBox = h('details.sec-help.glass', {
+    open: SEC.helpOpen,
+    ontoggle: e => { SEC.helpOpen = e.currentTarget.open; },
+  },
     h('summary', icon('shield'), h('span', 'Comprendre : « Patch dispo » vs « correctif amont »'), icon('chevron', 'chev')),
     h('div.sec-help-grid',
       h('div.sec-help-it',
