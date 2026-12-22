@@ -2,16 +2,16 @@
    (#/reglages/securite) : on peut y revenir directement. */
 
 const SETTINGS_CATS = [
-  { key: 'compte', title: 'Compte', icon: 'user', hint: 'Mot de passe, page d’accueil', render: settingsAccount },
-  { key: 'securite', title: 'Sécurité', icon: 'shield', hint: 'Double authentification, connexion', render: settingsSecurity, alert: () => !!S.overview?.proxy || unsafeHttp() },
-  { key: 'alertes', title: 'Alertes', icon: 'alert', hint: 'Gotify, e-mail', render: settingsAlerts },
-  { key: 'mises-a-jour', title: 'Mises à jour', icon: 'moon', hint: 'Horaires, délai de prudence', render: settingsUpdates },
-  { key: 'apparence', title: 'Apparence', icon: 'sparkles', hint: 'Thème, clair ou sombre', render: settingsLook },
-  { key: 'dockage', title: 'Dockage', icon: 'box', hint: 'Version, sauvegardes, migration', render: settingsDockage },
+  { key: 'securite', title: 'Compte & Sécurité', icon: 'shield', hint: 'Mot de passe, 2FA, appareils', render: settingsSecurity, alert: () => !!S.overview?.proxy || unsafeHttp() },
+  { key: 'apparence', title: 'Apparence', icon: 'sparkles', hint: 'Thème, interface & connexion', render: settingsLook },
+  { key: 'mises-a-jour', title: 'Mises à jour & CVE', icon: 'moon', hint: 'Horaires, délai, analyse Trivy', render: settingsUpdates },
+  { key: 'alertes', title: 'Alertes', icon: 'alert', hint: 'Gotify, e-mail, règles', render: settingsAlerts },
+  { key: 'dockage', title: 'Système & Dockage', icon: 'box', hint: 'Version, stacks, sauvegardes', render: settingsDockage },
 ];
 
 function renderSettings(sub) {
-  const cat = SETTINGS_CATS.find(c => c.key === sub) || SETTINGS_CATS[0];
+  const normalizedSub = sub === 'compte' ? 'securite' : sub;
+  const cat = SETTINGS_CATS.find(c => c.key === normalizedSub) || SETTINGS_CATS[0];
   const nav = h('nav.setnav', SETTINGS_CATS.map(c => h('a.setlink' + (c === cat ? '.on' : ''), { href: `#/reglages/${c.key}` },
     h('span.seticon', icon(c.icon)),
     h('span.settext', h('b', c.title), h('span', c.hint)),
@@ -92,6 +92,7 @@ function paintStartPage() {
 
 function settingsSecurity(body) {
   if (S.overview?.proxy) body.append(proxyWarnBox(S.overview.proxy));
+  settingsAccountPassword(body);
   body.append(
     h('div.card.glass#card2fa', h('h3', icon('lock'), 'Double authentification'), h('div.skel', { style: 'height:60px' })),
     h('div.card.glass#carddevices', h('h3', icon('user'), 'Appareils reconnus'), h('div.skel', { style: 'height:60px' })),
@@ -100,6 +101,32 @@ function settingsSecurity(body) {
       h('p', 'Dockage pilote Docker, donc tout le NAS : n’ouvrez jamais son port vers Internet. Depuis l’extérieur, passez par votre VPN, ou par votre reverse proxy HTTPS (DOMAIN dans .env).')));
   paint2fa();
   paintDevices();
+}
+
+function settingsAccountPassword(body) {
+  const err = h('p.error');
+  const cur = h('input.input', { type: 'password', autocomplete: 'current-password' });
+  const pw = h('input.input', { type: 'password', autocomplete: 'new-password', placeholder: `${RULES.passwordMin} caractères minimum` });
+  const pw2 = h('input.input', { type: 'password', autocomplete: 'new-password' });
+  const code = h('input.input.code', { autocomplete: 'one-time-code', inputmode: 'numeric', placeholder: 'code ou code de secours', maxlength: 24 });
+  const codeField = h('div.field', h('label', 'Code de double authentification'), code);
+  codeField.hidden = true;
+  const save = h('button.btn.primary', { type: 'submit' }, 'Changer le mot de passe');
+  const form = h('form', { onsubmit: async e => {
+    e.preventDefault(); err.textContent = '';
+    if (pw.value !== pw2.value) { err.textContent = 'Les deux mots de passe sont différents'; return; }
+    await busy(save, async () => {
+      try {
+        await api('POST', '/api/password', { current: cur.value, password: pw.value, ...(!codeField.hidden && { code: code.value }) });
+        form.reset(); toast('Mot de passe changé. Les autres appareils sont déconnectés.', 'ok');
+      } catch (x) { err.textContent = x.message; }
+    });
+  } },
+    h('div.field', h('label', 'Mot de passe actuel'), cur), h('div.field', h('label', 'Nouveau mot de passe'), pw), h('div.field', h('label', 'Encore une fois'), pw2), codeField, err, save);
+  body.append(
+    h('div.card.glass', h('h3', icon('lock'), 'Mot de passe'),
+      h('p', 'Pour vous connecter à Dockage. Le changer déconnecte vos autres appareils et leur fait oublier ce navigateur.'), form));
+  api('GET', '/api/2fa').then(st => { if (st?.enabled && codeField.isConnected) codeField.hidden = false; }).catch(() => {});
 }
 
 /* ---------- Appareils reconnus ---------- */
@@ -236,9 +263,8 @@ async function settingsAlerts(body) {
 }
 
 function settingsUpdates(body) {
-  body.append(h('div.card.glass#cardschedule'), h('div.card.glass#cardstacksdirs'), h('div.card.glass#cardcve'));
+  body.append(h('div.card.glass#cardschedule'), h('div.card.glass#cardcve'));
   paintSchedule(S.overview?.schedule || {});
-  paintStacksDirsSettings();
   paintCveSettings();
 }
 
@@ -273,10 +299,14 @@ async function paintStacksDirsSettings() {
 }
 
 function settingsDockage(body) {
-  body.append(h('div.card.glass', h('h3', icon('update'), 'Version de Dockage'), h('div#selfinfo', h('div.skel', { style: 'height:40px' }))),
+  body.append(
+    h('div.card.glass', h('h3', icon('update'), 'Version de Dockage'), h('div#selfinfo', h('div.skel', { style: 'height:40px' }))),
+    h('div.card.glass#cardstacksdirs'),
     h('div.card.glass#cardportable'),
-    h('div.card.glass#cardbackups', h('h3', icon('layers'), 'Sauvegardes des réglages'), h('div.skel', { style: 'height:60px' })));
+    h('div.card.glass#cardbackups', h('h3', icon('layers'), 'Sauvegardes des réglages'), h('div.skel', { style: 'height:60px' })),
+  );
   paintSelf();
+  paintStacksDirsSettings();
   paintPortableBackup();
   paintBackups();
 }
@@ -860,18 +890,40 @@ function readFileBase64(file) {
   });
 }
 
+let LOOK_SUBTAB = 'interface';
+
 function settingsLook(body) {
-  body.append(
-    h('div.card.glass#cardlook'),
-    h('div.card.glass#cardbg'),
-    h('div.card.glass#cardprogress'),
-    h('div.card.glass#cardlogin'),
-  );
-  paintLook();
+  const seg = h('div.seg', { style: 'margin-bottom:14px' },
+    h('button' + (LOOK_SUBTAB === 'interface' ? '.on' : ''), {
+      type: 'button',
+      onclick: () => { LOOK_SUBTAB = 'interface'; renderLookSubtab(); },
+    }, 'Interface'),
+    h('button' + (LOOK_SUBTAB === 'login' ? '.on' : ''), {
+      type: 'button',
+      onclick: () => { LOOK_SUBTAB = 'login'; renderLookSubtab(); },
+    }, 'Page de connexion'));
+  const wrap = h('div#lookwrap');
+  body.append(seg, wrap);
+
+  function renderLookSubtab() {
+    for (const [i, b] of Array.from(seg.children).entries()) {
+      b.classList.toggle('on', (i === 0 && LOOK_SUBTAB === 'interface') || (i === 1 && LOOK_SUBTAB === 'login'));
+    }
+    if (LOOK_SUBTAB === 'interface') {
+      fill(wrap,
+        h('div.card.glass#cardlook'),
+        h('div.card.glass#cardbg'),
+        h('div.card.glass#cardprogress'));
+    } else {
+      fill(wrap, h('div.card.glass#cardlogin'));
+    }
+    paintLook();
+  }
+  renderLookSubtab();
 }
 
 function paintLook() {
-  const card = $('#cardlook'); if (!card) return;
+  const card = $('#cardlook');
   // Appliqué aussitôt ; en cas de refus du serveur, retour à l'apparence d'avant.
   const save = async change => {
     const before = { ...UI.now };
@@ -880,6 +932,10 @@ function paintLook() {
     catch (e) { applyUi(before); toast(e.message, 'err'); }
     paintLook();
   };
+  if (!card) {
+    paintLogin(save);
+    return;
+  }
   const MODES = [['dark', 'Sombre'], ['light', 'Clair'], ['auto', 'Automatique']];
   const resetBtn = h('button.btn.ghost.sm', {
     type: 'button',
@@ -931,13 +987,9 @@ function paintLook() {
     h('p.muted', { style: 'font-size:13px' }, 'Le fond de toute l’application, page de connexion comprise, en mode sombre (en mode clair, le fond reste clair).'),
     h('div.animopts', UI_BGS.map(([key, name, text]) => h('button.bgopt' + (UI.now.bg === key ? '.on' : ''), { type: 'button', 'aria-pressed': String(UI.now.bg === key), onclick: () => save({ bg: key }) },
       h('b', name), h('span', text)))),
-    h('div.look-split',
-      h('div',
-        h('h3', { style: 'margin-top:22px' }, icon('moon'), 'Clair ou sombre'),
-        h('div.seg.modes', { role: 'radiogroup', 'aria-label': 'Mode' }, MODES.map(([key, name]) => h('button' + (UI.now.mode === key ? '.on' : ''), { type: 'button', role: 'radio', 'aria-checked': String(UI.now.mode === key), onclick: () => save({ mode: key }) }, name)))),
-      h('div',
-        h('h3', { style: 'margin-top:22px' }, icon('rows'), 'Densité d’affichage'),
-        h('div.seg.modes', { role: 'radiogroup', 'aria-label': 'Densité' }, UI_DENSITIES.map(([key, name]) => h('button' + (UI.now.density === key ? '.on' : ''), { type: 'button', role: 'radio', 'aria-checked': String(UI.now.density === key), onclick: () => save({ density: key }) }, name))))),
+    h('div',
+      h('h3', { style: 'margin-top:22px' }, icon('moon'), 'Clair ou sombre'),
+      h('div.seg.modes', { role: 'radiogroup', 'aria-label': 'Mode' }, MODES.map(([key, name]) => h('button' + (UI.now.mode === key ? '.on' : ''), { type: 'button', role: 'radio', 'aria-checked': String(UI.now.mode === key), onclick: () => save({ mode: key }) }, name)))),
     h('div.look-split', { style: 'margin-top:16px' },
       h('div.field', h('label', 'Vue par défaut'), viewSel),
       h('div.field', h('label', 'Page à l’ouverture'), startSel)),

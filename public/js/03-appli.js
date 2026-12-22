@@ -78,21 +78,45 @@ function stopApp() {
   for (const m of document.querySelectorAll('.modal')) m.remove();
 }
 
+const NAV_SECTIONS = [
+  { label: 'Pilotage', keys: ['tableau-de-bord', 'conteneurs', 'stacks'] },
+  { label: 'Maintenance', keys: ['mises-a-jour', 'securite', 'nettoyage'] },
+  { label: 'Système', keys: ['serveurs', 'activite', 'reglages'] },
+];
+const SIDE_COLLAPSE_KEY = 'dockage.sideCollapsed';
+function isSideCollapsed() {
+  try { return localStorage.getItem(SIDE_COLLAPSE_KEY) === '1'; } catch { return false; }
+}
+
 async function startApp({ afterLogin = false } = {}) {
   stopApp();
   UI.screen = 'app'; applyUi(UI.now);
   loadUi();
   const app = clear($('#app'));
   const nav = h('nav.navlist');
+  const collapsed = isSideCollapsed();
+  const shell = h('div.shell' + (collapsed ? '.collapsed' : ''));
+  const collapseBtn = h('button.ib.side-toggle', {
+    type: 'button',
+    title: collapsed ? 'Déplier le menu latéral' : 'Rétracter le menu latéral',
+    'aria-label': 'Basculer le menu latéral',
+    onclick: () => {
+      const next = !shell.classList.contains('collapsed');
+      shell.classList.toggle('collapsed', next);
+      collapseBtn.title = next ? 'Déplier le menu latéral' : 'Rétracter le menu latéral';
+      try { localStorage.setItem(SIDE_COLLAPSE_KEY, next ? '1' : '0'); } catch {}
+    },
+  }, icon('chevron'));
   const side = h('aside.side', h('div.brand', logoSvg(), h('div.brand-txt',
       h('div.brand-line', h('b#brand-name', brandName()), typeof APP_VERSION === 'string' && APP_VERSION ? h('span.ver-badge', 'v' + APP_VERSION) : null),
-      h('small#brand-sub', brandSub('Gestion des conteneurs')))),
+      h('small#brand-sub', brandSub('Gestion des conteneurs'))), collapseBtn),
     nav,
-    h('div.side-foot', unsafeHttp() ? h('button.httpwarn', { onclick: riskModal, title: 'Pourquoi c’est risqué' }, icon('alert'), 'Connexion non chiffrée') : null,
-      h('div.hostcard#hostcard'), h('button.btn.ghost.sm', { onclick: logout }, icon('logout'), 'Se déconnecter')));
+    h('div.side-foot', unsafeHttp() ? h('button.httpwarn', { onclick: riskModal, title: 'Pourquoi c’est risqué' }, icon('alert'), h('span.nav-lbl', 'Connexion non chiffrée')) : null,
+      h('div.hostcard#hostcard'), h('button.btn.ghost.sm.side-logout', { onclick: logout, title: 'Se déconnecter' }, icon('logout'), h('span.nav-lbl', 'Se déconnecter'))));
   const main = h('main.main', h('div.mobile-top', h('button.ib', { type: 'button', onclick: e => { e.stopPropagation(); side.classList.toggle('open'); }, 'aria-label': 'Menu' }, icon('menu')), logoSvg('logo'), h('b#mobile-brand-name', brandName())),
     h('div#page'));
-  app.append(h('div.shell', side, main));
+  shell.append(side, main);
+  app.append(shell);
   main.addEventListener('click', () => side.classList.remove('open'));
   S.nav = nav; S.side = side;
   await refreshAgents(true);
@@ -233,12 +257,21 @@ async function refreshAgents(passive = false) {
 function renderNav() {
   const cur = S.page, n = updatesCount(), sec = cveUrgentStats();
   const onlineCount = S.agents.filter(a => a.online).length;
-  fill(S.nav, ...Object.entries(PAGES).map(([k, p]) =>
-    h('a.nav' + (k === cur ? '.on' : ''), { href: '#/' + k }, icon(p.icon), p.title,
-      k === 'mises-a-jour' && n ? h('span.count', n)
-        : k === 'securite' && sec.total ? h('span.count' + (sec.crit ? '.sec-crit' : '.sec-warn'), sec.total)
-        : k === 'serveurs' && S.agents.length ? h('span.count', `${onlineCount}/${S.agents.length}`)
-        : null)));
+  const items = [];
+  for (const grp of NAV_SECTIONS) {
+    items.push(h('div.nav-sec', grp.label));
+    for (const k of grp.keys) {
+      const p = PAGES[k];
+      if (!p) continue;
+      items.push(h('a.nav' + (k === cur ? '.on' : ''), { href: '#/' + k, title: p.title },
+        icon(p.icon), h('span.nav-lbl', p.title),
+        k === 'mises-a-jour' && n ? h('span.count', n)
+          : k === 'securite' && sec.total ? h('span.count' + (sec.crit ? '.sec-crit' : '.sec-warn'), sec.total)
+          : k === 'serveurs' && S.agents.length ? h('span.count', `${onlineCount}/${S.agents.length}`)
+          : null));
+    }
+  }
+  fill(S.nav, ...items);
   const o = S.overview;
   if (S.node === 'all') {
     const total = 1 + S.agents.length;
