@@ -28,7 +28,7 @@ function renderContainers() {
     oninput: e => { C.query = e.target.value; updateContainers(); } }));
   const seg = h('div.seg', [['all', 'Tous'], ['running', 'En marche'], ['stopped', 'Arrêtés'], ['update', 'À mettre à jour']].map(([k, l]) =>
     h('button' + (C.filter === k ? '.on' : ''), { onclick: e => { C.filter = k; for (const b of seg.children) b.classList.toggle('on', b === e.currentTarget); updateContainers(); } }, l)));
-  page.append(h('div.page',
+  page.append(h('div.page.page-containers' + (C.view === 'tableau' ? '.page-wide' : ''),
     pageHead('Conteneurs', h('span#lastcheck'), checkBtn),
     h('div#ctabs'),
     h('div#checkbar'),
@@ -719,6 +719,8 @@ function updateContainers(animate = false) {
   if (lc) lc.textContent = S.overview.checking ? 'Recherche des mises à jour en cours…' : `Dernière recherche de mises à jour : ${ago(S.overview.lastCheck)}`;
 
   const list = filtered();
+  const pageEl = $('.page-containers');
+  if (pageEl) pageEl.classList.toggle('page-wide', C.view === 'tableau');
   paintBulkBar(list);
   const scroll = $('.main')?.scrollTop;
   box.className = 'view-' + C.view + (animate ? ' swap' : '');
