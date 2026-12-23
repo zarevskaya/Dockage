@@ -189,11 +189,12 @@ select.input option:checked{background-color:rgba(var(--v-rgb),.22);color:var(--
 .ver-badge{flex:none;font:600 10.5px/1 var(--mono);color:var(--text3);padding:2px 6px;border-radius:6px;background:rgba(var(--fg-rgb),.06);border:1px solid var(--line)}
 html[data-mode=light] .ver-badge{background:rgba(0,0,0,.04)}
 .brand small{display:block;font-size:11px;color:var(--text3);font-weight:500;letter-spacing:0;margin-top:-2px}
-.nav{display:flex;align-items:center;gap:11px;height:38px;padding:0 11px;border-radius:10px;color:var(--text2);font-weight:520;transition:background .15s,color .15s;position:relative}
-.nav:hover{background:rgba(var(--fg-rgb),.05);color:var(--text)}
-.nav.on{background:rgba(var(--v-rgb),.12);color:var(--text)}
-.nav.on::before{content:"";position:absolute;left:-12px;top:9px;bottom:9px;width:3px;border-radius:0 3px 3px 0;background:var(--grad)}
-.nav.on .i{color:var(--v)}
+.nav{display:flex;align-items:center;gap:11px;height:38px;padding:0 12px;border-radius:10px;border:1px solid transparent;color:var(--text2);font-weight:520;transition:background .16s var(--ease),border-color .16s var(--ease),color .16s var(--ease);position:relative}
+.nav:hover{background:rgba(var(--fg-rgb),.045);color:var(--text)}
+.nav.on{background:linear-gradient(90deg,rgba(var(--v-rgb),.14) 0%,rgba(var(--v-rgb),.04) 60%,transparent 100%);border-color:rgba(var(--v-rgb),.22);box-shadow:inset 0 1px 0 rgba(var(--fg-rgb),.06);color:var(--text);font-weight:600}
+.nav.on::before{content:"";position:absolute;left:4px;top:50%;transform:translateY(-50%);width:2.5px;height:16px;border-radius:99px;background:var(--grad);box-shadow:0 0 8px rgba(var(--v-rgb),.45)}
+.nav.on .i{color:var(--v);filter:drop-shadow(0 0 6px rgba(var(--v-rgb),.32))}
+:root[data-mode="light"] .nav.on{background:linear-gradient(90deg,rgba(var(--v-rgb),.12) 0%,rgba(var(--v-rgb),.03) 70%,transparent 100%);border-color:rgba(var(--v-rgb),.24);box-shadow:none}
 .nav .count{margin-left:auto;min-width:20px;height:20px;padding:0 6px;border-radius:99px;display:grid;place-items:center;font-size:11px;font-weight:700;background:var(--grad);color:#0a0a12}
 .side-foot{margin-top:auto;padding:12px 10px 0;border-top:1px solid var(--line);display:grid;gap:10px}
 .hostcard{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--text2)}
