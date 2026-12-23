@@ -168,7 +168,13 @@ async function checkOne(info, cache = new Map(), { missingMsg = 'image introuvab
   try {
     if (!cache.has(ref)) cache.set(ref, registry.remoteDigest(ref));
     const remote = await cache.get(ref);
-    const current = digests.some(d => d.endsWith('@' + remote));
+    let current = digests.some(d => d.endsWith('@' + remote));
+    if (!current && img.Os && img.Architecture && typeof registry.remotePlatformDigest === 'function') {
+      const platKey = `${ref}|${img.Os}/${img.Architecture}/${img.Variant || ''}`;
+      if (!cache.has(platKey)) cache.set(platKey, registry.remotePlatformDigest(ref, img.Os, img.Architecture, img.Variant).catch(() => null));
+      const platDigest = await cache.get(platKey);
+      if (platDigest && digests.some(d => d.endsWith('@' + platDigest))) current = true;
+    }
     return { ...out, state: current ? 'uptodate' : 'update', remote, created: img.Created };
   } catch (e) {
     return { ...out, state: 'error', error: e.message };

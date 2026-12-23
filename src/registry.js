@@ -253,4 +253,52 @@ async function remoteDigest(ref, { retries = 2, baseDelay = 500 } = {}) {
   throw lastErr;
 }
 
-module.exports = { parseRef, parseChallenge, remoteDigest, baseUrl, realmAllowed };
+/* Récupère le digest du sous-manifest correspondant à la plateforme locale (os/arch/variant)
+   quand un registre renvoie un index multi-architecture mais que Docker a stocké l'empreinte
+   spécifique à la plateforme dans RepoDigests. */
+async function remotePlatformDigest(ref, os, arch, variant = '') {
+  const { host, path, tag, digest } = parseRef(ref);
+  if (digest || !os || !arch) return null;
+  const base = baseUrl(host);
+  const url = `${base}/v2/${path}/manifests/${encodeURIComponent(tag)}`;
+  const cred = registries?.authFor ? registries.authFor(host) : null;
+  const askGet = async (authHeader) => safeFetch(
+    url,
+    { method: 'GET', headers: { Accept: ACCEPT, ...(authHeader && { Authorization: authHeader }) } },
+    base,
+  );
+  let res = await askGet();
+  if (res.status === 401) {
+    res.res.resume();
+    const www = String(res.headers['www-authenticate'] || '');
+    const ch = parseChallenge(www);
+    if (ch?.realm) {
+      const token = await getToken(ch, path, base, { cred });
+      res = await askGet('Bearer ' + token);
+    } else if (/^basic/i.test(www.trim()) && cred) {
+      res = await askGet('Basic ' + Buffer.from(`${cred.username}:${cred.password}`).toString('base64'));
+    } else {
+      return null;
+    }
+  }
+  if (!res.ok) {
+    res.res.resume();
+    return null;
+  }
+  const body = await readJsonLimited(res, 256 * 1024);
+  if (!Array.isArray(body?.manifests)) return null;
+  const wantOs = String(os).toLowerCase();
+  const wantArch = String(arch).toLowerCase();
+  const wantVar = String(variant || '').toLowerCase();
+  const match = body.manifests.find(m => {
+    const p = m?.platform;
+    if (!p || !m.digest) return false;
+    if (String(p.os || '').toLowerCase() !== wantOs) return false;
+    if (String(p.architecture || '').toLowerCase() !== wantArch) return false;
+    if (wantVar && p.variant && String(p.variant).toLowerCase() !== wantVar) return false;
+    return true;
+  });
+  return match?.digest || null;
+}
+
+module.exports = { parseRef, parseChallenge, remoteDigest, remotePlatformDigest, baseUrl, realmAllowed };
