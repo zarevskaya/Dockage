@@ -119,15 +119,15 @@ function paintResources() {
         },
       }, icon('trash'));
       return h('div.rtrow.net' + (isAll ? '.all' : ''),
-        isAll ? h('div', h('span.agenttag', icon('server'), h('span', n.nodeName || 'Local'))) : null,
+        isAll ? h('div.c-ragent', h('span.agenttag', icon('server'), h('span', n.nodeName || 'Local'))) : null,
         h('div.rname',
           h('span.pkg-ic', icon('network')),
           h('div',
             h('b', n.name),
             n.system ? h('span.chip', { style: 'margin-left:6px' }, 'Système') : null,
             n.internal ? h('span.chip.warn', { style: 'margin-left:6px' }, 'Interne') : null)),
-        h('div', h('span.tag.mono', n.driver)),
-        h('div.mono', n.subnet ? `${n.subnet}${n.gateway ? ` · ${n.gateway}` : ''}` : h('span.faint', '—')),
+        h('div.c-rdriver', h('span.tag.mono', n.driver)),
+        h('div.c-rmeta.mono', n.subnet ? `${n.subnet}${n.gateway ? ` · ${n.gateway}` : ''}` : h('span.faint', '—')),
         h('div.rchips', n.containers?.length
           ? n.containers.slice(0, 5).map(c => h('span.chip', { title: c.ipv4 ? `${c.name} (${c.ipv4})` : c.name },
               h('span.dot.' + safeDotState(c.state)), c.name, c.ipv4 ? h('span.faint.mono', ` ${c.ipv4}`) : null))
@@ -163,14 +163,14 @@ function paintResources() {
         },
       }, icon('trash'));
       return h('div.rtrow.vol' + (isAll ? '.all' : ''),
-        isAll ? h('div', h('span.agenttag', icon('server'), h('span', v.nodeName || 'Local'))) : null,
+        isAll ? h('div.c-ragent', h('span.agenttag', icon('server'), h('span', v.nodeName || 'Local'))) : null,
         h('div.rname',
           h('span.pkg-ic', icon('database')),
           h('div',
             h('b.mono', { title: v.name }, v.name),
             v.mountpoint ? h('div.faint.mono', { style: 'font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap', title: v.mountpoint }, v.mountpoint) : null)),
-        h('div', h('span.tag.mono', v.driver)),
-        h('div.c-num', v.size !== null && v.size !== undefined ? bytes(v.size) : h('span.faint', '—')),
+        h('div.c-rdriver', h('span.tag.mono', v.driver)),
+        h('div.c-rmeta.c-num', v.size !== null && v.size !== undefined ? bytes(v.size) : h('span.faint', '—')),
         h('div.rchips', v.containers?.length
           ? v.containers.slice(0, 4).map(c => h('span.chip', h('span.dot.' + safeDotState(c.state)), c.name))
           : h('span.chip.warn', 'Orphelin')),

@@ -588,15 +588,63 @@ code.secret{font-size:12.5px;color:var(--text);background:rgba(var(--fg-rgb),.06
   .side.open{transform:none;box-shadow:30px 0 80px rgba(0,0,0,.8)}
   .mobile-top{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5;background:rgba(var(--bg-rgb),.8);backdrop-filter:blur(16px)}
   .mobile-top svg.logo{width:26px;height:26px}
-  .page{padding:20px 16px 50px}
+  .page,.page.page-wide{padding:16px 12px 50px;overflow-x:hidden}
+  .head{gap:10px;margin-bottom:16px}
+  .head h1{font-size:22px}
+  .head .actions{margin-left:0;width:100%}
+  .head .actions .btn{height:34px;padding:0 10px;font-size:12.5px}
+  .toolbar{gap:8px}
+  .search{flex:1 0 100%;max-width:100%}
+  .seg{max-width:100%;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .seg::-webkit-scrollbar{display:none}
+  .seg button{white-space:nowrap;flex:none;padding:0 10px}
+  .cfilters{width:100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+  .cfilter{width:100%;max-width:100%;min-width:0}
   .crow{grid-template-columns:1fr auto;gap:8px}
   .crow .m-ports,.crow .m-cpu,.crow .m-mem{display:none}
   .viewopts{width:100%;justify-content:space-between}
   .cgrid{grid-template-columns:1fr}
-  .table{overflow-x:auto}
-  .thead,.trow{grid-template-columns:28px minmax(76px,.65fr) minmax(130px,1.3fr) minmax(80px,.8fr) 34px;min-width:0}
-  .c-img,.c-upd,.c-num,.c-proj,.c-net{display:none!important}
-  .bulkbar{padding:10px 12px}
+
+  /* Conteneurs (Tableau -> cartes compactes empilées, zéro scroll horizontal) */
+  .table{overflow:hidden}
+  .thead{display:flex;align-items:center;gap:10px;height:40px;padding:0 12px}
+  .thead .th,.thead .c-act{display:none!important}
+  .thead .c-chk{gap:8px}
+  .thead .c-chk::after{content:"Tout sélectionner";font-size:12px;font-weight:600;color:var(--text2)}
+  .trow{display:grid;grid-template-columns:26px minmax(0,1fr) auto;grid-template-rows:auto auto auto;align-items:center;gap:6px 10px;padding:12px;min-width:0}
+  .trow .c-chk{grid-column:1;grid-row:1}
+  .trow .c-name{grid-column:2;grid-row:1;min-width:0}
+  .trow .c-act{grid-column:3;grid-row:1}
+  .trow .c-agent{grid-column:2;grid-row:2;min-width:0}
+  .trow .c-upd{grid-column:3;grid-row:2;justify-content:flex-end}
+  .trow .c-ports{grid-column:2 / 4;grid-row:3;justify-content:flex-start}
+  .trow .portchips{justify-content:flex-start;flex-wrap:wrap}
+  .trow .c-img,.trow .c-num,.trow .c-proj,.trow .c-net{display:none!important}
+
+  /* Barre d'actions groupées sur 2 lignes propres */
+  .bulkbar{padding:10px 12px;gap:10px}
+  .bulk-left{flex:1}
+  .bulk-clear{order:2}
+  .bulk-acts{order:3;flex:1 0 100%;display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+  .bulkbtn{width:100%;justify-content:center}
+
+  /* Réseaux & Volumes -> cartes empilées propres */
+  .rthead{display:none!important}
+  .rtrow,.rtrow.net,.rtrow.vol,.rtrow.net.all,.rtrow.vol.all{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px;min-width:0}
+  .rtrow .rname{flex:1 1 calc(100% - 48px);order:1;min-width:0}
+  .rtrow .rname b{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+  .rtrow .ract{flex:0 0 auto;order:2}
+  .rtrow .c-ragent{order:3}
+  .rtrow .c-rdriver{order:4}
+  .rtrow .c-rmeta{order:5;font-size:12px;color:var(--text2);text-align:left;max-width:100%;overflow-wrap:anywhere}
+  .rtrow .rchips{order:6;flex:1 0 100%}
+
+  /* Modales, palette & cartes secondaires */
+  .modal{padding:12px}
+  .modal .box{padding:18px;max-height:90vh;overflow-y:auto}
+  .cmdk-modal{padding-top:6vh}
+  .tplgrid{grid-template-columns:1fr}
+  .devrow{grid-template-columns:1fr;gap:8px}
   .charts{grid-template-columns:1fr}
   .kv{grid-template-columns:1fr;gap:2px 0}.kv dd{margin-bottom:8px}
   .logrow{grid-template-columns:1fr auto;}.logrow time{grid-column:1/-1}.logrow .lv{display:none}
