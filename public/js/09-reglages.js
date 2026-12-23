@@ -941,7 +941,7 @@ function paintLook() {
     type: 'button',
     onclick: () => save({
       theme: 'violet', mode: 'dark', bg: 'graphite', surface: 'default', bgPreset: 'none',
-      itemColor: 'accent', density: 'comfortable', defaultView: 'liste',
+      itemColor: 'accent', density: 'comfortable', defaultView: 'tableau',
       glass: null, anim: 'halo', uiGlow: true, wpDim: 35, wpBlur: 4, progress: 'shimmer',
       loginAnim: 'meme', loginTheme: 'meme', loginBgPreset: 'meme', loginGlow: true, loginGlass: null,
       loginWpDim: 35, loginWpBlur: 4,
@@ -970,7 +970,7 @@ function paintLook() {
       save({ defaultView: v });
     },
   }, UI_VIEWS.map(([k, name]) => h('option', { value: k }, name)));
-  viewSel.value = UI.now.defaultView || 'liste';
+  viewSel.value = UI.now.defaultView || 'tableau';
 
   fill(card,
     h('div.row', { style: 'justify-content:space-between;flex-wrap:wrap;margin-bottom:6px' },

@@ -247,7 +247,7 @@ const UI_ITEM_COLORS = [
   ['violet', 'Violet', '#a78bfa'], ['emerald', 'Émeraude', '#34d399'], ['cyan', 'Turquoise', '#22d3ee'],
   ['rose', 'Corail', '#fb7185'], ['slate', 'Ardoise', '#94a3b8'],
 ];
-const UI_VIEWS = [['liste', 'Liste détaillée'], ['cartes', 'Grille / Cartes'], ['tableau', 'Tableau']];
+const UI_VIEWS = [['tableau', 'Tableau'], ['cartes', 'Grille / Cartes']];
 
 // Préférence d'animations sur cet appareil ('auto' = suivre prefers-reduced-motion, 'always' = toujours animer).
 const uiMotionAlways = () => { try { return localStorage.getItem('dockage.motion') === 'always'; } catch { return false; } };
@@ -270,7 +270,7 @@ const wpUrl = (slot, v) => `${slot === 'login' ? '/api/ui/login-wallpaper' : '/a
 const UI = {
   now: {
     theme: 'violet', mode: 'dark', bg: 'graphite', surface: 'default', bgPreset: 'none', itemColor: 'accent',
-    density: 'comfortable', defaultView: 'liste', glass: null, anim: 'halo', uiGlow: true,
+    density: 'comfortable', defaultView: 'tableau', glass: null, anim: 'halo', uiGlow: true,
     wpDim: 35, wpBlur: 4, hasWallpaper: false, wallpaperV: '',
     loginAnim: 'meme', loginTheme: 'meme', loginBgPreset: 'meme', loginGlow: true, loginGlass: null,
     loginWpDim: 35, loginWpBlur: 4, hasLoginWallpaper: false, loginWallpaperV: '',
@@ -333,7 +333,7 @@ function applyUi(ui) {
     bgPreset: UI_BG_PRESETS.some(p => p[0] === ui.bgPreset) ? ui.bgPreset : 'none',
     itemColor: UI_ITEM_COLORS.some(c => c[0] === ui.itemColor) ? ui.itemColor : 'accent',
     density: ['comfortable', 'compact'].includes(ui.density) ? ui.density : 'comfortable',
-    defaultView: UI_VIEWS.some(v => v[0] === ui.defaultView) ? ui.defaultView : 'liste',
+    defaultView: UI_VIEWS.some(v => v[0] === ui.defaultView) ? ui.defaultView : 'tableau',
     glass: Number.isInteger(ui.glass) && ui.glass >= 0 && ui.glass <= 100 ? ui.glass : null,
     anim: UI_ANIMS.some(a => a[0] === ui.anim) ? ui.anim : 'halo',
     uiGlow: ui.uiGlow !== false,

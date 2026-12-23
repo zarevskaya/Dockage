@@ -1,19 +1,25 @@
-/* Page « Conteneurs » : chiffres clés, recherche, filtres, et trois vues au choix :
-   liste (groupée par projet compose), cartes (grille), tableau (dense, colonnes triables). Le choix est retenu. */
+/* Page « Conteneurs » : chiffres clés, recherche, filtres, et deux vues au choix :
+   tableau (sélection multiple, colonnes triables, menu ⋮) et cartes (grille groupable par projet compose). Le choix est retenu. */
 
-const VIEWS = { liste: ['rows', 'Liste'], cartes: ['grid', 'Cartes'], tableau: ['table', 'Tableau'] };
+const VIEWS = { tableau: ['table', 'Tableau'], cartes: ['grid', 'Cartes'] };
 const pref = (k, d) => { try { const v = JSON.parse(localStorage.getItem('dockage.' + k)); return v ?? d; } catch { return d; } };
 const prefStr = (k, d) => { try { return localStorage.getItem('dockage.' + k) ?? d; } catch { return d; } };
 const savePref = (k, v) => { try { localStorage.setItem('dockage.' + k, typeof v === 'string' ? v : JSON.stringify(v)); } catch {} };
 const C = {
   query: '', filter: 'all',
-  view: VIEWS[prefStr('view', '')] ? prefStr('view', 'liste') : 'liste',
+  view: VIEWS[prefStr('view', '')] ? prefStr('view', 'tableau') : 'tableau',
   group: pref('group', true),
   cores: pref('cores', false),   // détail du processeur, cœur par cœur
   disks: pref('disks', false),   // détail des disques
   sort: pref('sort', { key: 'name', dir: 1 }),
+  selected: new Set(),           // clés "nodeId:containerId" sélectionnées dans le tableau
 };
 const STATE_FR = { running: 'en marche', exited: 'arrêté', created: 'créé', paused: 'en pause', restarting: 'redémarre', dead: 'mort', removing: 'suppression' };
+const cNodeOf = c => (S.node === 'all' ? (c.nodeId || 'local') : (S.node || 'local'));
+const cAgentName = c => c.nodeName || (S.node !== 'all' && S.overview?.node?.name) || S.localName || S.overview?.host?.name || 'Local';
+const cReadOnly = c => !!(c.readOnly || (S.node !== 'all' && S.overview?.node?.readOnly));
+const cSelKey = c => `${cNodeOf(c)}:${c.id}`;
+const cSelectable = c => !cReadOnly(c) && !c.self;
 
 function renderContainers() {
   const page = $('#page');
@@ -32,6 +38,7 @@ function renderContainers() {
     h('div#cores'),
     h('div#diskpanel'),
     h('div.toolbar', search, seg, h('span.spacer'), h('div.viewopts#viewopts')),
+    h('div#bulkbar'),
     h('div#clist')));
   paintNodeTabs('#ctabs');
   paintViewOpts();
@@ -331,7 +338,7 @@ function containerActions(c) {
     running ? act('restart', 'Redémarrer', 'restart') : null,
     running ? (c.self ? null : act('stop', 'Arrêter', 'stop', '.halt')) : (c.state === 'paused' ? act('unpause', 'Reprendre', 'play', '.go') : act('play', 'Démarrer', 'start', '.go')),
     h('button.ib', { title: 'Journaux', 'aria-label': 'Journaux', onclick: e => { e.stopPropagation(); openDrawer(c.id, 'logs', cNode); } }, icon('logs')),
-    !ro && !c.self ? h('button.ib', { title: 'Plus d’actions', 'aria-label': 'Plus d’actions', onclick: e => { e.stopPropagation(); openContainerMoreMenu(e.currentTarget, c, cNode); } }, icon('menu')) : null,
+    h('button.ib.morebtn', { title: 'Plus d’actions', 'aria-label': 'Plus d’actions', onclick: e => { e.stopPropagation(); openContainerMoreMenu(e.currentTarget, c, cNode); } }, icon('dots')),
   ];
 }
 
@@ -344,6 +351,8 @@ function openContainerMoreMenu(anchor, c, cNode) {
   }
   const running = c.state === 'running';
   const paused = c.state === 'paused';
+  const ro = cReadOnly(c);
+  const canControl = !ro && !c.self;
   const detach = () => { document.removeEventListener('click', close); document.removeEventListener('keydown', onEsc); };
   const closeMenu = () => { detach(); menu.remove(); anchor.setAttribute('aria-expanded', 'false'); };
   const runOp = async (label, fn) => {
@@ -351,38 +360,64 @@ function openContainerMoreMenu(anchor, c, cNode) {
     try { await fn(); toast(`${c.name} : ${label}`, 'ok'); await refreshOverview(); }
     catch (err) { toast(err.message, 'err', 7000); }
   };
-  const item = (ic, text, cls, onclick) => h('button.ctxitem' + (cls || ''), { type: 'button', onclick }, icon(ic), text);
-  const menu = h('div.ctxmenu.cont-menu.glass',
+  const item = (ic, text, cls, onclick) => h('button.ctxitem' + (cls || ''), { type: 'button', onclick }, icon(ic), h('span', text));
+  const sep = () => h('div.ctxsep', { role: 'separator' });
+
+  const secInspect = [
+    item('search', 'Inspecter', '', () => { closeMenu(); openDrawer(c.id, 'inspect', cNode); }),
     item('logs', 'Journaux', '', () => { closeMenu(); openDrawer(c.id, 'logs', cNode); }),
-    item('search', 'Inspect JSON', '', () => { closeMenu(); openDrawer(c.id, 'inspect', cNode); }),
-    running ? item('layers', 'Console (Exec)', '', () => { closeMenu(); openDrawer(c.id, 'console', cNode); }) : null,
-    running ? item('pause', 'Mettre en pause', '', () => runOp('mis en pause', () => api('POST', `/api/containers/${encodeURIComponent(c.id)}/pause`, {}, { node: cNode }))) : null,
-    paused ? item('play', 'Reprendre', '', () => runOp('repris', () => api('POST', `/api/containers/${encodeURIComponent(c.id)}/unpause`, {}, { node: cNode }))) : null,
-    item('restart', 'Recréer', '', async () => {
+    running && !ro ? item('terminal', 'Console', '', () => { closeMenu(); openDrawer(c.id, 'console', cNode); }) : null,
+  ].filter(Boolean);
+
+  const secCtrl = [];
+  if (!ro && c.check?.state === 'update' && !c.self) {
+    secCtrl.push(item('up', 'Mettre à jour', '.accent', () => { closeMenu(); askUpdate(c.name, null, cNode); }));
+  } else if (!ro && c.check?.state === 'update' && c.self && cNode === 'local') {
+    secCtrl.push(item('up', 'Mettre à jour Dockage', '.accent', () => { closeMenu(); openSelfUpdateModal(); }));
+  }
+  if (canControl) {
+    secCtrl.push(item('restart', 'Redémarrer', '', () => runOp('redémarré', () => api('POST', `/api/containers/${encodeURIComponent(c.id)}/restart`, {}, { node: cNode }))));
+    if (running) secCtrl.push(item('pause', 'Pause', '', () => runOp('mis en pause', () => api('POST', `/api/containers/${encodeURIComponent(c.id)}/pause`, {}, { node: cNode }))));
+    if (paused) secCtrl.push(item('play', 'Reprendre', '', () => runOp('repris', () => api('POST', `/api/containers/${encodeURIComponent(c.id)}/unpause`, {}, { node: cNode }))));
+    secCtrl.push(item('update', 'Redéployer', '', async () => {
       closeMenu();
-      if (!await confirmBox({ title: `Recréer ${c.name} ?`, text: 'Le conteneur sera arrêté et recréé à partir de son image locale actuelle (avec retour en arrière automatique en cas d’échec).', ok: 'Recréer' })) return;
-      try { await api('POST', `/api/containers/${encodeURIComponent(c.id)}/recreate`, {}, { node: cNode }); toast(`${c.name} : recréé`, 'ok'); await refreshOverview(); }
+      if (!await confirmBox({ title: `Redéployer ${c.name} ?`, text: 'Le conteneur sera arrêté et recréé à partir de son image locale actuelle (avec retour en arrière automatique en cas d’échec).', ok: 'Redéployer' })) return;
+      try { await api('POST', `/api/containers/${encodeURIComponent(c.id)}/recreate`, {}, { node: cNode }); toast(`${c.name} : redéployé`, 'ok'); await refreshOverview(); }
       catch (err) { toast(err.message, 'err', 8000); }
-    }),
-    running || paused ? item('alert', 'Tuer (SIGKILL)', '.danger', async () => {
-      closeMenu();
-      if (!await confirmBox({ title: `Tuer ${c.name} (SIGKILL) ?`, text: 'Arrêt immédiat sans délai de grâce.', ok: 'Tuer', danger: true })) return;
-      try { await api('POST', `/api/containers/${encodeURIComponent(c.id)}/kill`, { signal: 'SIGKILL' }, { node: cNode }); toast(`${c.name} : SIGKILL envoyé`, 'ok'); await refreshOverview(); }
-      catch (err) { toast(err.message, 'err', 8000); }
-    }) : null,
-    item('x', 'Supprimer', '.danger', async () => {
+    }));
+  }
+
+  const secDanger = [];
+  if (canControl) {
+    if (running || paused) {
+      secDanger.push(item('bolt', 'Kill', '.danger', async () => {
+        closeMenu();
+        if (!await confirmBox({ title: `Tuer ${c.name} (SIGKILL) ?`, text: 'Arrêt immédiat sans délai de grâce.', ok: 'Kill', danger: true })) return;
+        try { await api('POST', `/api/containers/${encodeURIComponent(c.id)}/kill`, { signal: 'SIGKILL' }, { node: cNode }); toast(`${c.name} : SIGKILL envoyé`, 'ok'); await refreshOverview(); }
+        catch (err) { toast(err.message, 'err', 8000); }
+      }));
+    }
+    secDanger.push(item('trash', 'Supprimer', '.danger', async () => {
       closeMenu();
       if (!await confirmBox({ title: `Supprimer ${c.name} ?`, text: 'Le conteneur sera supprimé définitivement (ses volumes nommés sont conservés).', ok: 'Supprimer', danger: true })) return;
       try { await api('DELETE', `/api/containers/${encodeURIComponent(c.id)}?force=1`, undefined, { node: cNode }); toast(`${c.name} : supprimé`, 'ok'); await refreshOverview(); }
       catch (err) { toast(err.message, 'err', 8000); }
-    }),
-  );
+    }));
+  }
+
+  const parts = [];
+  if (secInspect.length) parts.push(...secInspect);
+  if (secCtrl.length) { if (parts.length) parts.push(sep()); parts.push(...secCtrl); }
+  if (secDanger.length) { if (parts.length) parts.push(sep()); parts.push(...secDanger); }
+
+  const menu = h('div.ctxmenu.cont-menu.glass', { role: 'menu' }, ...parts);
   menu._anchor = anchor;
   document.body.append(menu);
   anchor.setAttribute('aria-expanded', 'true');
-  const r = anchor.getBoundingClientRect();
-  menu.style.top = Math.min(window.innerHeight - menu.offsetHeight - 10, r.bottom + 6) + 'px';
-  menu.style.left = Math.max(10, Math.min(window.innerWidth - menu.offsetWidth - 10, r.right - menu.offsetWidth)) + 'px';
+  const r = anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : { bottom: 40, right: 260 };
+  const mh = menu.offsetHeight || 0, mw = menu.offsetWidth || 210;
+  menu.style.top = Math.max(10, Math.min((window.innerHeight || 800) - mh - 10, r.bottom + 6)) + 'px';
+  menu.style.left = Math.max(10, Math.min((window.innerWidth || 1200) - mw - 10, r.right - mw)) + 'px';
   const close = ev => { if (!menu.isConnected) { detach(); return; } if (!menu.contains(ev.target)) closeMenu(); };
   const onEsc = ev => { if (ev.key === 'Escape') closeMenu(); };
   setTimeout(() => { document.addEventListener('click', close); document.addEventListener('keydown', onEsc); }, 0);
@@ -390,24 +425,7 @@ function openContainerMoreMenu(anchor, c, cNode) {
 const dotOf = c => h('span.dot.' + safeDotState(c.health === 'unhealthy' ? 'unhealthy' : c.state), { title: STATE_FR[c.state] || c.state });
 const portChips = (c, n = 3) => [...c.ports.slice(0, n).map(p => h('span.chip.mono', `${p.public}→${p.private}`)), c.ports.length > n ? h('span.chip', `+${c.ports.length - n}`) : null];
 const lastStat = c => (S.stats[c.id] || []).at(-1);
-
-/* ---------- Vue liste ---------- */
 const kbActivate = fn => ({ tabIndex: 0, onkeydown: e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); fn(); } } });
-function containerRow(c) {
-  const hist = S.stats[c.id] || [], last = hist.at(-1);
-  const running = c.state === 'running';
-  const chips = statusChips(c);
-  const middle = chips.length ? chips : c.ports.length ? portChips(c)
-    : [h('span.faint', { style: 'font-size:12px' }, running ? c.status : (STATE_FR[c.state] || c.state))];
-  const srvChip = S.node === 'all' && c.nodeName && !C.group ? h('span.chip.srvtag', c.nodeName) : null;
-  const open = () => openDrawer(c.id, 'apercu', c.nodeId);
-  return h('div.crow', { onclick: open, ...kbActivate(open) },
-    h('div.cname', dotOf(c), h('div', h('div.who-top', h('b', c.name), srvChip), h('span.img', c.image))),
-    h('div.chips.m-ports', middle),
-    h('div.metric.m-cpu', running ? [h('span', 'CPU ', h('b', pctCpu(last?.cpu, c.nodeCpus))), sparkline(hist.map(x => x.cpu))] : null),
-    h('div.metric.m-mem', running ? [h('span', 'RAM ', h('b', bytes(last?.mem))), sparkline(hist.map(x => x.mem))] : null),
-    h('div.cactions', containerActions(c)));
-}
 
 /* ---------- Vue cartes ---------- */
 function containerCard(c) {
@@ -431,21 +449,87 @@ function containerCard(c) {
     h('footer', h('div.chips', c.ports.length ? portChips(c, 2) : h('span.faint', 'aucun port publié')), h('div.cactions', containerActions(c))));
 }
 
+/* ---------- Barre d'actions groupées (sélection multiple du tableau) ---------- */
+async function runBulkAction(action, items, btn) {
+  if (!items.length) return;
+  const n = items.length;
+  const names = items.slice(0, 4).map(c => c.name).join(', ') + (n > 4 ? ` (+${n - 4})` : '');
+  if (action === 'stop') {
+    const ok = await confirmBox({
+      title: `Arrêter ${plural(n, 'conteneur', 'conteneurs')} ?`,
+      text: `Les services suivants seront interrompus : ${names}.`,
+      ok: 'Stop',
+      danger: true,
+    });
+    if (!ok) return;
+  } else if (action === 'delete') {
+    const ok = await confirmBox({
+      title: `Supprimer ${plural(n, 'conteneur', 'conteneurs')} ?`,
+      text: `Suppression définitive de : ${names}. Leurs volumes nommés sont conservés.`,
+      ok: 'Supprimer',
+      danger: true,
+    });
+    if (!ok) return;
+  }
+  await busy(btn, async () => {
+    const results = await Promise.allSettled(items.map(c => {
+      const node = cNodeOf(c);
+      if (action === 'delete') return api('DELETE', `/api/containers/${encodeURIComponent(c.id)}?force=1`, undefined, { node });
+      return api('POST', `/api/containers/${encodeURIComponent(c.id)}/${action}`, {}, { node });
+    }));
+    const okCount = results.filter(r => r.status === 'fulfilled').length;
+    const errs = results.filter(r => r.status === 'rejected').map(r => r.reason?.message || 'Erreur');
+    const verb = { start: 'démarré', stop: 'arrêté', restart: 'redémarré', delete: 'supprimé' }[action];
+    if (okCount) toast(`${plural(okCount, `conteneur ${verb}`, `conteneurs ${verb}s`)}`, 'ok');
+    if (errs.length) toast(`${plural(errs.length, 'échec', 'échecs')} : ${errs[0]}`, 'err', 7000);
+    if (action === 'delete') C.selected.clear();
+    await refreshOverview();
+  });
+}
+
+function paintBulkBar(list) {
+  const box = $('#bulkbar'); if (!box) return;
+  if (C.view !== 'tableau' || !list.length) { clear(box); return; }
+  const validKeys = new Set(list.filter(cSelectable).map(cSelKey));
+  for (const k of [...C.selected]) if (!validKeys.has(k)) C.selected.delete(k);
+  const picked = list.filter(c => C.selected.has(cSelKey(c)));
+  if (!picked.length) { clear(box); return; }
+  const mkBtn = (ic, label, action, cls = '') => h('button.btn.sm.bulkbtn' + cls, {
+    type: 'button',
+    title: label,
+    onclick: e => runBulkAction(action, picked, e.currentTarget),
+  }, icon(ic), h('span', label));
+  fill(box, h('div.bulkbar.glass', { role: 'region', 'aria-label': 'Actions sur la sélection' },
+    h('div.bulk-left',
+      h('span.bulk-count', icon('check'), plural(picked.length, 'sélectionné', 'sélectionnés'))),
+    h('div.bulk-acts',
+      mkBtn('play', 'Start', 'start', '.go'),
+      mkBtn('stop', 'Stop', 'stop', '.halt'),
+      mkBtn('restart', 'Redémarrer', 'restart'),
+      mkBtn('trash', 'Supprimer', 'delete', '.danger')),
+    h('button.btn.sm.ghost.bulk-clear', {
+      type: 'button',
+      title: 'Effacer la sélection',
+      onclick: () => { C.selected.clear(); updateContainers(); },
+    }, icon('x'), h('span', 'Effacer'))));
+}
+
 /* ---------- Vue tableau ---------- */
 const COLS = [
-  { key: 'state', label: '', cls: 'c-dot', val: c => (c.state === 'running' ? 0 : 1) },
-  { key: 'name', label: 'Nom', cls: 'c-name', val: c => c.name.toLowerCase() },
+  { key: 'select', label: '', cls: 'c-chk' },
+  { key: 'agent', label: 'Agent', cls: 'c-agent', val: c => cAgentName(c).toLowerCase() },
+  { key: 'name', label: 'Conteneur', cls: 'c-name', val: c => c.name.toLowerCase() },
   { key: 'project', label: 'Stack', cls: 'c-proj', val: c => (c.project || '~').toLowerCase() },
   { key: 'image', label: 'Image', cls: 'c-img', val: c => c.image.toLowerCase() },
   { key: 'cpu', label: 'CPU', cls: 'c-num', val: c => lastStat(c)?.cpu ?? -1 },
   { key: 'mem', label: 'RAM', cls: 'c-num', val: c => lastStat(c)?.mem ?? -1 },
-  { key: 'ports', label: 'Ports', cls: 'c-ports', val: c => c.ports[0]?.public ?? 1e9 },
-  { key: 'nets', label: 'Réseau', cls: 'c-proj', val: c => (c.networks?.[0] || '~').toLowerCase() },
+  { key: 'nets', label: 'Réseau', cls: 'c-net', val: c => (c.networks?.[0] || '~').toLowerCase() },
   { key: 'update', label: 'Mise à jour', cls: 'c-upd', val: c => ({ update: 0, error: 1, uptodate: 2, local: 3, pinned: 4 }[c.check?.state] ?? 5) },
+  { key: 'ports', label: 'Ports', cls: 'c-ports', val: c => c.ports[0]?.public ?? 1e9 },
   { key: null, label: '', cls: 'c-act' },
 ];
 function sortList(list) {
-  const col = COLS.find(x => x.key === C.sort.key) || COLS[1];
+  const col = COLS.find(x => x.key === C.sort.key && x.val) || COLS[2];
   return [...list].sort((a, b) => {
     const x = col.val(a), y = col.val(b);
     return (x < y ? -1 : x > y ? 1 : 0) * C.sort.dir || a.name.localeCompare(b.name);
@@ -453,20 +537,82 @@ function sortList(list) {
 }
 function containerTable(list) {
   const UPD = { update: ['.update', 'Disponible'], uptodate: ['.ok', 'À jour'], local: ['', 'Locale'], pinned: ['', 'Figée'], error: ['.warn', 'Inconnue'] };
+  const selectable = list.filter(cSelectable);
+  const allChecked = selectable.length > 0 && selectable.every(c => C.selected.has(cSelKey(c)));
+  const someChecked = !allChecked && selectable.some(c => C.selected.has(cSelKey(c)));
+  const allChk = h('input.tchk', {
+    type: 'checkbox',
+    checked: allChecked,
+    disabled: selectable.length === 0,
+    'aria-label': 'Tout sélectionner',
+    title: allChecked ? 'Tout désélectionner' : 'Tout sélectionner',
+    onchange: e => {
+      if (e.target.checked) for (const c of selectable) C.selected.add(cSelKey(c));
+      else for (const c of selectable) C.selected.delete(cSelKey(c));
+      updateContainers();
+    },
+  });
+  allChk.indeterminate = someChecked;
+
   const head = h('div.thead', COLS.map(col => {
+    if (col.key === 'select') return h('div.c-chk', allChk);
     if (!col.key || !col.label) return h('div.' + col.cls);
     const on = C.sort.key === col.key;
     return h('button.th.' + col.cls + (on ? '.on' : ''), { 'aria-sort': on ? (C.sort.dir > 0 ? 'ascending' : 'descending') : 'none',
       onclick: () => { C.sort = { key: col.key, dir: on ? -C.sort.dir : (col.key === 'cpu' || col.key === 'mem' ? -1 : 1) }; setView('tableau'); } },
       col.label, h('span.arrow', on ? (C.sort.dir > 0 ? '↑' : '↓') : ''));
   }));
+
   const rows = sortList(list).map(c => {
     const last = lastStat(c), running = c.state === 'running';
-    const [ucls, ulabel] = c.self ? (c.check?.state === 'update' && (c.nodeId || S.node || 'local') === 'local' ? ['.update', 'Disponible'] : ['', 'Dockage']) : UPD[c.check?.state] || ['', '—'];
+    const cNode = cNodeOf(c);
+    const agentName = cAgentName(c);
+    const canSel = cSelectable(c);
+    const key = cSelKey(c);
+    const isSel = canSel && C.selected.has(key);
+    const [ucls, ulabel] = c.self ? (c.check?.state === 'update' && cNode === 'local' ? ['.update', 'Disponible'] : ['', 'Dockage']) : UPD[c.check?.state] || ['', '—'];
     const open = () => openDrawer(c.id, 'apercu', c.nodeId);
-    return h('div.trow', { onclick: open, ...kbActivate(open) },
-      h('div.c-dot', dotOf(c)),
-      h('div.c-name', h('b.tname', c.name), S.node === 'all' && c.nodeName ? h('span.chip.srvtag', c.nodeName) : null, c.auto ? h('span.chip.auto', 'Auto') : null),
+    const chk = h('input.tchk', {
+      type: 'checkbox',
+      checked: isSel,
+      disabled: !canSel,
+      'aria-label': `Sélectionner ${c.name}`,
+      title: !canSel ? (c.self ? 'Dockage est protégé contre les actions groupées' : 'Serveur en lecture seule') : `Sélectionner ${c.name}`,
+      onclick: e => e.stopPropagation(),
+      onchange: e => {
+        if (e.target.checked) C.selected.add(key);
+        else C.selected.delete(key);
+        updateContainers();
+      },
+    });
+    const nets = c.networks || [];
+    const netCell = nets.length
+      ? h('div.netchips', { title: nets.join(', ') },
+          h('span.nettag.mono', nets[0]),
+          nets.length > 1 ? h('span.netmore', `+${nets.length - 1}`) : null)
+      : h('span.faint', '—');
+    const portCell = c.ports.length
+      ? h('div.portchips', { title: c.ports.map(p => `${p.public}→${p.private}/${p.type || 'tcp'}`).join(', ') },
+          ...c.ports.slice(0, 2).map(p => h('span.porttag.mono', p.private ? `${p.public}→${p.private}` : String(p.public))),
+          c.ports.length > 2 ? h('span.portmore', `+${c.ports.length - 2}`) : null)
+      : h('span.faint', '—');
+    const moreBtn = h('button.ib.morebtn', {
+      type: 'button',
+      title: 'Actions du conteneur',
+      'aria-label': `Actions pour ${c.name}`,
+      'aria-haspopup': 'menu',
+      'aria-expanded': 'false',
+      onclick: e => { e.stopPropagation(); openContainerMoreMenu(e.currentTarget, c, cNode); },
+    }, icon('dots'));
+
+    return h('div.trow' + (isSel ? '.selected' : ''), { onclick: open, ...kbActivate(open) },
+      h('div.c-chk', { onclick: e => e.stopPropagation() }, chk),
+      h('div.c-agent', h('span.agenttag', { title: agentName }, icon('server'), h('span', agentName))),
+      h('div.c-name',
+        dotOf(c),
+        h('span.pkg-ic', icon('box')),
+        h('b.tname', c.name),
+        c.auto ? h('span.chip.auto', 'Auto') : null),
       h('div.c-proj', c.project ? h('button.tag.tag-link', { type: 'button', title: `Ouvrir la stack ${c.project}`, onclick: e => {
         e.stopPropagation();
         if (c.nodeId && c.nodeId !== S.node) {
@@ -480,10 +626,10 @@ function containerTable(list) {
       h('div.c-img.mono', { title: c.image }, c.image),
       h('div.c-num', running ? pctCpu(last?.cpu, c.nodeCpus) : h('span.faint', '—')),
       h('div.c-num', running ? bytes(last?.mem) : h('span.faint', '—')),
-      h('div.c-ports', c.ports.length ? c.ports.map(p => p.public).join(', ') : h('span.faint', '—')),
-      h('div.c-proj.mono', { title: (c.networks || []).join(', ') }, c.networks?.length ? c.networks.slice(0, 2).join(', ') : h('span.faint', '—')),
+      h('div.c-net', netCell),
       h('div.c-upd', h('span.chip' + ucls, ulabel)),
-      h('div.c-act.cactions', containerActions(c)));
+      h('div.c-ports', portCell),
+      h('div.c-act', moreBtn));
   });
   return h('div.table.glass', { role: 'table' }, head, rows);
 }
@@ -573,6 +719,7 @@ function updateContainers(animate = false) {
   if (lc) lc.textContent = S.overview.checking ? 'Recherche des mises à jour en cours…' : `Dernière recherche de mises à jour : ${ago(S.overview.lastCheck)}`;
 
   const list = filtered();
+  paintBulkBar(list);
   const scroll = $('.main')?.scrollTop;
   box.className = 'view-' + C.view + (animate ? ' swap' : '');
   if (!list.length) {
@@ -583,8 +730,7 @@ function updateContainers(animate = false) {
   }
   if (C.view === 'tableau') fill(box, containerTable(list));
   else {
-    const item = C.view === 'cartes' ? containerCard : containerRow;
-    const wrap = items => C.view === 'cartes' ? h('div.cgrid', items.map(item)) : h('div.rows', items.map(item));
+    const wrap = items => h('div.cgrid', items.map(containerCard));
     // Groupes : par projet compose (et par serveur en mode Tous), puis les conteneurs seuls. Sans regroupement : un seul bloc.
     const groups = new Map();
     const isAll = S.node === 'all';
@@ -610,12 +756,12 @@ function updateContainers(animate = false) {
     });
     fill(box, ...keys.map(k => {
       const grp = groups.get(k), items = grp.items;
-      if (k === null) return C.view === 'cartes' ? h('section.group.bare.open', wrap(items)) : h('section.group.glass.open', wrap(items));
+      if (k === null) return h('section.group.bare.open', wrap(items));
       const id = k || '__seuls', open = S.open[id] !== false;
       const up = items.filter(c => c.state === 'running').length;
       const proj = grp.project;
       const toggle = () => { S.open[id] = g.classList.toggle('open'); savePref('groups', S.open); };
-      const g = h('section.group' + (C.view === 'cartes' ? '.bare' : '.glass') + (open ? '.open' : ''),
+      const g = h('section.group.bare' + (open ? '.open' : ''),
         h('div.group-head', { role: 'button', onclick: toggle, ...kbActivate(toggle) },
           icon('chevron', 'chev'),
           isAll && grp.nodeName ? h('span.chip.srvtag', grp.nodeName) : null,

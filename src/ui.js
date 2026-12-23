@@ -11,7 +11,7 @@ const BGS = ['graphite', 'nuit', 'moka', 'noir'];
 const SURFACES = ['default', 'accent', 'navy', 'indigo', 'emerald', 'amber', 'rose', 'carbon'];
 const BG_PRESETS = ['none', 'aurora', 'mesh', 'sunset', 'ocean', 'forest', 'cosmos', 'grid', 'dots'];
 const ITEM_COLORS = ['accent', 'amber', 'sky', 'violet', 'emerald', 'cyan', 'rose', 'slate'];
-const VIEWS = ['liste', 'cartes', 'tableau'];
+const VIEWS = ['tableau', 'cartes'];
 const DENSITIES = ['comfortable', 'compact'];
 const PROGRESS = ['aucun', 'shimmer', 'pulse', 'rayures', 'flux', 'neon'];
 
@@ -23,7 +23,7 @@ const DEFAULTS = {
   bgPreset: 'none',
   itemColor: 'accent',
   density: 'comfortable',
-  defaultView: 'liste',
+  defaultView: 'tableau',
   glass: null,
   anim: 'halo',
   uiGlow: true,
