@@ -45,8 +45,13 @@ const enc = encodeURIComponent;
    dans une ligne « error » alors que le statut HTTP est 200. onProgress reçoit chaque ligne. */
 async function pull(ref, onProgress = () => {}) {
   const { repo, tag, digest } = splitRef(ref);
+  let regAuth = null;
+  try { regAuth = require('./registries').dockerAuthHeader(ref); } catch {}
   // Délai d'inactivité de 5 minutes : un téléchargement bloqué ne bloque pas la file des mises à jour pour toujours.
-  const res = await raw('POST', `/images/create?${q({ fromImage: repo, tag: digest || tag })}`, { timeout: 300000 });
+  const res = await raw('POST', `/images/create?${q({ fromImage: repo, tag: digest || tag })}`, {
+    timeout: 300000,
+    headers: regAuth ? { 'X-Registry-Auth': regAuth } : {},
+  });
   if (res.statusCode >= 400) {
     const text = await readAll(res);
     let msg; try { msg = JSON.parse(text).message; } catch { msg = text; }
@@ -238,6 +243,16 @@ module.exports = {
   wait: (id, timeout = 300000) => api('POST', `/containers/${enc(id)}/wait`, { timeout }),
   create: (name, body) => api('POST', `/containers/create?${q({ name })}`, { body }),
   connect: (net, Container, EndpointConfig) => api('POST', `/networks/${enc(net)}/connect`, { body: { Container, EndpointConfig } }),
+  networks: () => api('GET', '/networks'),
+  inspectNetwork: id => api('GET', `/networks/${enc(id)}`),
+  createNetwork: body => api('POST', '/networks/create', { body }),
+  removeNetwork: id => api('DELETE', `/networks/${enc(id)}`),
+  pruneNetworks: () => api('POST', '/networks/prune'),
+  volumes: () => api('GET', '/volumes'),
+  createVolume: body => api('POST', '/volumes/create', { body }),
+  removeVolume: (name, force = false) => api('DELETE', `/volumes/${enc(name)}?${q({ force: force ? 1 : 0 })}`),
+  pruneVolumes: () => api('POST', '/volumes/prune'),
+  systemDf: () => api('GET', '/system/df', { timeout: 15000 }),
   execCreate: (id, { cmd = ['/bin/sh'], tty = true } = {}) =>
     api('POST', `/containers/${enc(id)}/exec`, { body: { AttachStdin: true, AttachStdout: true, AttachStderr: true, Tty: !!tty, Cmd: cmd } }),
   execResize: (execId, cols, rows) =>

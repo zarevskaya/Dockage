@@ -1,6 +1,7 @@
 'use strict';
 /* Routes HTTP de gestion des Stacks Compose (local et agents distants) + paramètres STACKS_DIRS. */
 const stacksMod = require('../stacks');
+const stackTemplates = require('../stack-templates');
 const settings = require('../settings');
 const checks = require('../checks');
 const agents = require('../agents');
@@ -42,6 +43,21 @@ module.exports = router => {
     const dirs = settings.resetStacksDirs();
     audit(req, 'dossiers de stacks : retour au .env', dirs.join(', ') || '(aucun)', 'ok');
     send(200, { dirs });
+  });
+
+  router.get('/api/stacks/templates', ({ send }) => {
+    send(200, { templates: stackTemplates.TEMPLATES });
+  });
+
+  router.post('/api/stacks/git-fetch', async ({ send, body }) => {
+    try {
+      const r = await stackTemplates.fetchGitCompose({
+        repoUrl: body.repoUrl,
+        branch: body.branch,
+        composePath: body.composePath,
+      });
+      send(200, r);
+    } catch (e) { send(e.status || 400, { error: e.message }); }
   });
 
   router.get('/api/stacks', async ({ send, q }) => {

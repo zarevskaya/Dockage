@@ -135,7 +135,6 @@ function publicAgent(a) {
   const suAge = su ? Date.now() - (su.end || su.at) : Infinity;
   const suVisible = !!(su && (
     su.state === 'running' || su.state === 'reconnecting'
-    || (su.state === 'ok' && suAge < 4000)
     || (su.state === 'err' && suAge < 60000)
   ));
   return {
@@ -160,6 +159,7 @@ function publicAgent(a) {
     running: conn?.summary?.running ?? a.lastRunning ?? null,
     updates: conn?.summary?.updates ?? a.lastUpdates ?? null,
     ip: conn?.ip || a.lastIp || '',
+    publicHost: a.publicHost || '',
     createdAt: a.createdAt || null,
     connectedAt: conn?.connectedAt || null,
     lastSeen: online ? Date.now() : (a.lastSeen || null),
@@ -208,6 +208,13 @@ function updateAgent(id, patch = {}) {
   }
   if (patch.readOnly !== undefined) {
     a.readOnly = !!patch.readOnly;
+  }
+  if (patch.publicHost !== undefined) {
+    const cleanHost = String(patch.publicHost || '').trim().slice(0, 128);
+    if (cleanHost && !/^(https?:\/\/)?[A-Za-z0-9._:-]{1,120}$/.test(cleanHost)) {
+      throw Object.assign(new Error('Adresse publique invalide (ex. 192.168.1.20 ou nas.local)'), { status: 400 });
+    }
+    a.publicHost = cleanHost;
   }
   save();
   return publicAgent(a);

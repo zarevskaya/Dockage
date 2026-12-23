@@ -6,7 +6,7 @@ const pref = (k, d) => { try { const v = JSON.parse(localStorage.getItem('dockag
 const prefStr = (k, d) => { try { return localStorage.getItem('dockage.' + k) ?? d; } catch { return d; } };
 const savePref = (k, v) => { try { localStorage.setItem('dockage.' + k, typeof v === 'string' ? v : JSON.stringify(v)); } catch {} };
 const C = {
-  query: '', filter: 'all',
+  query: '', filter: 'all', agentFilter: '', stackFilter: '',
   view: VIEWS[prefStr('view', '')] ? prefStr('view', 'tableau') : 'tableau',
   group: pref('group', true),
   cores: pref('cores', false),   // détail du processeur, cœur par cœur
@@ -37,7 +37,7 @@ function renderContainers() {
     h('div.tiles#tiles'),
     h('div#cores'),
     h('div#diskpanel'),
-    h('div.toolbar', search, seg, h('span.spacer'), h('div.viewopts#viewopts')),
+    h('div.toolbar', search, seg, h('div.cfilters#cfilters'), h('span.spacer'), h('div.viewopts#viewopts')),
     h('div#bulkbar'),
     h('div#clist')));
   paintNodeTabs('#ctabs');
@@ -423,7 +423,42 @@ function openContainerMoreMenu(anchor, c, cNode) {
   setTimeout(() => { document.addEventListener('click', close); document.addEventListener('keydown', onEsc); }, 0);
 }
 const dotOf = c => h('span.dot.' + safeDotState(c.health === 'unhealthy' ? 'unhealthy' : c.state), { title: STATE_FR[c.state] || c.state });
-const portChips = (c, n = 3) => [...c.ports.slice(0, n).map(p => h('span.chip.mono', `${p.public}→${p.private}`)), c.ports.length > n ? h('span.chip', `+${c.ports.length - n}`) : null];
+function portHref(c, p) {
+  if (!p?.public) return null;
+  const node = cNodeOf(c);
+  let rawHost = '';
+  if (node === 'local') {
+    rawHost = typeof location !== 'undefined' && location.hostname ? location.hostname : '';
+  } else {
+    const a = (S.agents || []).find(x => x.id === node);
+    rawHost = a?.publicHost || a?.ip || '';
+  }
+  rawHost = String(rawHost).trim().replace(/\/+$/, '');
+  if (!rawHost) return null;
+  if (/^https?:\/\//i.test(rawHost)) {
+    try {
+      const u = new URL(rawHost);
+      u.port = String(p.public);
+      return u.toString();
+    } catch { return null; }
+  }
+  const host = rawHost.includes(':') && !rawHost.startsWith('[') ? `[${rawHost}]` : rawHost;
+  const proto = (p.public === 443 || p.public === 8443 || p.private === 443) ? 'https' : 'http';
+  return `${proto}://${host}:${p.public}`;
+}
+const portLink = (c, p, cls = 'porttag.mono') => {
+  const label = p.private ? `${p.public}→${p.private}` : String(p.public);
+  const href = portHref(c, p);
+  if (!href) return h('span.' + cls, label);
+  return h('a.' + cls, {
+    href,
+    target: '_blank',
+    rel: 'noopener noreferrer',
+    title: `Ouvrir ${href}`,
+    onclick: e => e.stopPropagation(),
+  }, label);
+};
+const portChips = (c, n = 3) => [...c.ports.slice(0, n).map(p => portLink(c, p, 'chip.mono')), c.ports.length > n ? h('span.chip', `+${c.ports.length - n}`) : null];
 const lastStat = c => (S.stats[c.id] || []).at(-1);
 const kbActivate = fn => ({ tabIndex: 0, onkeydown: e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); fn(); } } });
 
@@ -570,7 +605,10 @@ function containerTable(list) {
     const canSel = cSelectable(c);
     const key = cSelKey(c);
     const isSel = canSel && C.selected.has(key);
-    const [ucls, ulabel] = c.self ? (c.check?.state === 'update' && cNode === 'local' ? ['.update', 'Disponible'] : ['', 'Dockage']) : UPD[c.check?.state] || ['', '—'];
+    const job = S.jobs.find(j => j.name === c.name && (j.nodeId || S.node || 'local') === cNode && (j.state === 'running' || j.state === 'queued'));
+    const [ucls, ulabel] = job
+      ? ['.update', job.state === 'running' ? `Mise à jour · ${jobPct(job)} %` : 'En attente…']
+      : (c.self ? (c.check?.state === 'update' && cNode === 'local' ? ['.update', 'Disponible'] : ['', 'Dockage']) : UPD[c.check?.state] || ['', '—']);
     const open = () => openDrawer(c.id, 'apercu', c.nodeId);
     const chk = h('input.tchk', {
       type: 'checkbox',
@@ -593,7 +631,7 @@ function containerTable(list) {
       : h('span.faint', '—');
     const portCell = c.ports.length
       ? h('div.portchips', { title: c.ports.map(p => `${p.public}→${p.private}/${p.type || 'tcp'}`).join(', ') },
-          ...c.ports.slice(0, 2).map(p => h('span.porttag.mono', p.private ? `${p.public}→${p.private}` : String(p.public))),
+          ...c.ports.slice(0, 2).map(p => portLink(c, p, 'porttag.mono')),
           c.ports.length > 2 ? h('span.portmore', `+${c.ports.length - 2}`) : null)
       : h('span.faint', '—');
     const moreBtn = h('button.ib.morebtn', {
@@ -693,9 +731,51 @@ function paintInterrupted() {
 }
 
 /* ---------- Rendu ---------- */
+function paintContainerFilters() {
+  const box = $('#cfilters'); if (!box || !S.overview?.containers) return;
+  const all = S.overview.containers;
+  const agentsList = [...new Set(all.map(cAgentName))].sort((a, b) => a.localeCompare(b));
+  const stacksList = [...new Set(all.map(c => c.project).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const sig = `${agentsList.join('|')}::${stacksList.join('|')}::${C.agentFilter}::${C.stackFilter}`;
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  const els = [];
+  if (agentsList.length > 1) {
+    if (C.agentFilter && !agentsList.includes(C.agentFilter)) C.agentFilter = '';
+    const sel = h('select.input.cfilter', {
+      'aria-label': 'Filtrer par agent',
+      onchange: e => { C.agentFilter = e.target.value; updateContainers(); },
+    },
+      h('option', { value: '' }, 'Tous les agents'),
+      agentsList.map(a => h('option', { value: a }, a)));
+    sel.value = C.agentFilter;
+    els.push(sel);
+  } else {
+    C.agentFilter = '';
+  }
+  if (stacksList.length > 0) {
+    if (C.stackFilter && C.stackFilter !== '__none__' && !stacksList.includes(C.stackFilter)) C.stackFilter = '';
+    const sel = h('select.input.cfilter', {
+      'aria-label': 'Filtrer par stack',
+      onchange: e => { C.stackFilter = e.target.value; updateContainers(); },
+    },
+      h('option', { value: '' }, 'Toutes les stacks'),
+      stacksList.map(p => h('option', { value: p }, p)),
+      h('option', { value: '__none__' }, 'Sans stack'));
+    sel.value = C.stackFilter;
+    els.push(sel);
+  } else {
+    C.stackFilter = '';
+  }
+  fill(box, ...els);
+}
+
 function filtered() {
   const q = C.query.trim().toLowerCase();
   let list = S.overview.containers.filter(c => !q || c.name.toLowerCase().includes(q) || c.image.toLowerCase().includes(q) || (c.project || '').toLowerCase().includes(q) || (c.nodeName || '').toLowerCase().includes(q));
+  if (C.agentFilter) list = list.filter(c => cAgentName(c) === C.agentFilter);
+  if (C.stackFilter === '__none__') list = list.filter(c => !c.project);
+  else if (C.stackFilter) list = list.filter(c => c.project === C.stackFilter);
   if (C.filter === 'running') list = list.filter(c => c.state === 'running');
   if (C.filter === 'stopped') list = list.filter(c => c.state !== 'running');
   if (C.filter === 'update') list = list.filter(c => c.check?.state === 'update' && (!c.self || (c.nodeId || S.node || 'local') === 'local'));
@@ -715,6 +795,7 @@ function updateContainers(animate = false) {
   paintCheckBar();
   paintInterrupted();
   paintProxyWarn();
+  paintContainerFilters();
   const lc = $('#lastcheck');
   if (lc) lc.textContent = S.overview.checking ? 'Recherche des mises à jour en cours…' : `Dernière recherche de mises à jour : ${ago(S.overview.lastCheck)}`;
 

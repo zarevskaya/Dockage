@@ -13,6 +13,7 @@ const PAGES = {
   'tableau-de-bord': { title: 'Tableau de bord', icon: 'dashboard', render: () => renderDashboard() },
   conteneurs: { title: 'Conteneurs', icon: 'box', render: () => renderContainers() },
   stacks: { title: 'Stacks', icon: 'layers', render: sub => renderStacks(sub) },
+  ressources: { title: 'Réseaux & Volumes', icon: 'network', render: sub => renderResources(sub) },
   'mises-a-jour': { title: 'Mises à jour', icon: 'update', render: () => renderUpdates() },
   securite: { title: 'Sécurité', icon: 'shield', render: () => renderSecurity() },
   nettoyage: { title: 'Nettoyage', icon: 'broom', render: () => renderCleanup() },
@@ -79,7 +80,7 @@ function stopApp() {
 }
 
 const NAV_SECTIONS = [
-  { label: 'Pilotage', keys: ['tableau-de-bord', 'conteneurs', 'stacks'] },
+  { label: 'Pilotage', keys: ['tableau-de-bord', 'conteneurs', 'stacks', 'ressources'] },
   { label: 'Maintenance', keys: ['mises-a-jour', 'securite', 'nettoyage'] },
   { label: 'Système', keys: ['serveurs', 'activite', 'reglages'] },
 ];
@@ -251,6 +252,7 @@ async function refreshAgents(passive = false) {
   if (S.page === 'conteneurs') paintNodeTabs('#ctabs');
   if (S.page === 'tableau-de-bord' && typeof updateDashboard === 'function') updateDashboard();
   if (S.page === 'stacks' && typeof paintNodeTabs === 'function') paintNodeTabs('#stacktabs');
+  if (S.page === 'ressources' && typeof paintNodeTabs === 'function') paintNodeTabs('#restabs');
   if (S.page === 'nettoyage') paintNodeTabs('#cltabs');
 }
 

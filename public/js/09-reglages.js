@@ -5,7 +5,7 @@ const SETTINGS_CATS = [
   { key: 'securite', title: 'Compte & Sécurité', icon: 'shield', hint: 'Mot de passe, 2FA, appareils', render: settingsSecurity, alert: () => !!S.overview?.proxy || unsafeHttp() },
   { key: 'apparence', title: 'Apparence', icon: 'sparkles', hint: 'Thème, interface & connexion', render: settingsLook },
   { key: 'mises-a-jour', title: 'Mises à jour & CVE', icon: 'moon', hint: 'Horaires, délai, analyse Trivy', render: settingsUpdates },
-  { key: 'alertes', title: 'Alertes', icon: 'alert', hint: 'Gotify, e-mail, règles', render: settingsAlerts },
+  { key: 'alertes', title: 'Alertes', icon: 'alert', hint: 'Gotify, e-mail, ntfy, Discord, Telegram', render: settingsAlerts },
   { key: 'dockage', title: 'Système & Dockage', icon: 'box', hint: 'Version, stacks, sauvegardes', render: settingsDockage },
 ];
 
@@ -203,6 +203,14 @@ async function settingsAlerts(body) {
     pass: inp('email.pass', '', { type: 'password', autocomplete: 'new-password', placeholder: v.email.hasPassword ? 'mot de passe enregistré : laissez vide pour le garder' : 'mot de passe d’application' }),
     from: inp('email.from', v.email.from, { placeholder: 'dockage@mondomaine.fr' }), to: inp('email.to', (v.email.to || []).join(', '), { placeholder: 'moi@mondomaine.fr' }) };
   m.security.value = v.email.security || 'auto';
+  const nt = { enabled: chk('ntfy.enabled', v.ntfy?.enabled), url: inp('ntfy.url', v.ntfy?.url || '', { placeholder: 'https://ntfy.sh/mon-sujet', inputmode: 'url' }),
+    token: inp('ntfy.token', '', { type: 'password', autocomplete: 'off', placeholder: v.ntfy?.hasToken ? 'jeton enregistré : laissez vide pour le garder' : 'jeton d’accès (optionnel)' }) };
+  const dc = { enabled: chk('discord.enabled', v.discord?.enabled),
+    url: inp('discord.url', '', { type: 'password', autocomplete: 'off', placeholder: v.discord?.hasUrl ? 'webhook enregistré : laissez vide pour le garder' : 'https://discord.com/api/webhooks/…' }) };
+  const tg = { enabled: chk('telegram.enabled', v.telegram?.enabled), chatId: inp('telegram.chatId', v.telegram?.chatId || '', { placeholder: 'ex. 123456789' }),
+    token: inp('telegram.token', '', { type: 'password', autocomplete: 'off', placeholder: v.telegram?.hasToken ? 'jeton enregistré : laissez vide pour le garder' : 'jeton BotFather' }) };
+  const wh = { enabled: chk('webhook.enabled', v.webhook?.enabled), url: inp('webhook.url', v.webhook?.url || '', { placeholder: 'https://mon-serveur.fr/webhook', inputmode: 'url' }),
+    token: inp('webhook.token', '', { type: 'password', autocomplete: 'off', placeholder: v.webhook?.hasToken ? 'jeton enregistré : laissez vide pour le garder' : 'jeton Bearer (optionnel)' }) };
   const EV = [['login', 'Nouvelle connexion', 'depuis un appareil inconnu'], ['blocked', 'Essais de connexion refusés', 'adresse bloquée, appareil oublié'],
     ['available', 'Mises à jour disponibles', 'dès qu’une nouvelle image est détectée'],
     ['updates', 'Mises à jour automatiques', 'résumé de la nuit : réussies et ratées'], ['interrupted', 'Mise à jour interrompue', 'trouvée au démarrage de Dockage'], ['disks', 'Disque presque plein', 'au-delà du seuil DISK_ALERT (90 % par défaut)'], ['cve', 'Failles de sécurité (CVE)', 'nouvelle CVE critique ou haute détectée (Trivy)']];
@@ -210,10 +218,16 @@ async function settingsAlerts(body) {
   const current = inp('current', '', { type: 'password', autocomplete: 'current-password' });
   const go = h('button.btn.primary', { type: 'submit' }, 'Enregistrer');
   const tryBtn = (channel, label) => h('button.btn.sm', { type: 'button', onclick: async e => {
-    const payload = channel === 'gotify'
-      ? { channel, gotify: { url: g.url.value.trim(), ...(g.token.value && { token: g.token.value }) } }
-      : { channel, email: { host: m.host.value.trim(), port: +m.port.value, security: m.security.value, user: m.user.value.trim(),
-          ...(m.pass.value && { pass: m.pass.value }), from: m.from.value.trim(), to: m.to.value.split(/[\s,;]+/).filter(Boolean) } };
+    const map = {
+      gotify: { gotify: { url: g.url.value.trim(), ...(g.token.value && { token: g.token.value }) } },
+      email: { email: { host: m.host.value.trim(), port: +m.port.value, security: m.security.value, user: m.user.value.trim(),
+        ...(m.pass.value && { pass: m.pass.value }), from: m.from.value.trim(), to: m.to.value.split(/[\s,;]+/).filter(Boolean) } },
+      ntfy: { ntfy: { url: nt.url.value.trim(), ...(nt.token.value && { token: nt.token.value }) } },
+      discord: { discord: { ...(dc.url.value.trim() && { url: dc.url.value.trim() }) } },
+      telegram: { telegram: { chatId: tg.chatId.value.trim(), ...(tg.token.value && { token: tg.token.value }) } },
+      webhook: { webhook: { url: wh.url.value.trim(), ...(wh.token.value && { token: wh.token.value }) } },
+    };
+    const payload = { channel, ...(map[channel] || {}) };
     await busy(e.currentTarget, async () => {
       try { await api('POST', '/api/notify/test', payload); toast(`${label} : essai envoyé, vérifiez sa réception`, 'ok'); }
       catch (x) { toast(`${label} : ${x.message}`, 'err', 10000); }
@@ -233,6 +247,10 @@ async function settingsAlerts(body) {
       gotify: { enabled: g.enabled.checked, url: g.url.value.trim(), ...(g.token.value && { token: g.token.value }) },
       email: { enabled: m.enabled.checked, host: m.host.value.trim(), port: +m.port.value, security: m.security.value, user: m.user.value.trim(),
         ...(m.pass.value && { pass: m.pass.value }), from: m.from.value.trim(), to: toList },
+      ntfy: { enabled: nt.enabled.checked, url: nt.url.value.trim(), ...(nt.token.value && { token: nt.token.value }) },
+      discord: { enabled: dc.enabled.checked, ...(dc.url.value.trim() && { url: dc.url.value.trim() }) },
+      telegram: { enabled: tg.enabled.checked, chatId: tg.chatId.value.trim(), ...(tg.token.value && { token: tg.token.value }) },
+      webhook: { enabled: wh.enabled.checked, url: wh.url.value.trim(), ...(wh.token.value && { token: wh.token.value }) },
       events: Object.fromEntries(Object.entries(ev).map(([k, el]) => [k, el.checked])) };
     await busy(go, async () => {
       try { await api('PUT', '/api/notify', payload); toast('Alertes enregistrées', 'ok'); fill(body, h('div.sethead', h('h2', 'Alertes'), h('p.muted', 'Gotify, e-mail'))); settingsAlerts(body); }
@@ -255,6 +273,26 @@ async function settingsAlerts(body) {
     h('div.field', h('label', 'Expéditeur'), m.from),
     h('div.field', h('label', 'Destinataires (séparés par des virgules)'), m.to),
     h('div.row', { style: 'margin-bottom:22px' }, tryBtn('email', 'l’e-mail'), h('span.faint', { style: 'font-size:12px' }, 'teste les réglages ci-dessus')),
+    h('h3', icon('alert'), 'ntfy'),
+    h('div.field', sw(nt.enabled, 'Envoyer les alertes à ntfy')),
+    h('div.field', h('label', 'URL du sujet ntfy (HTTPS)'), nt.url),
+    h('div.field', h('label', 'Jeton d’accès (optionnel)'), nt.token),
+    h('div.row', { style: 'margin-bottom:22px' }, tryBtn('ntfy', 'ntfy')),
+    h('h3', icon('alert'), 'Discord'),
+    h('div.field', sw(dc.enabled, 'Envoyer les alertes sur Discord')),
+    h('div.field', h('label', 'URL du Webhook Discord'), dc.url),
+    h('div.row', { style: 'margin-bottom:22px' }, tryBtn('discord', 'Discord')),
+    h('h3', icon('alert'), 'Telegram'),
+    h('div.field', sw(tg.enabled, 'Envoyer les alertes sur Telegram')),
+    h('div.row', { style: 'gap:10px;flex-wrap:wrap' },
+      h('div.field', { style: 'flex:1;min-width:150px' }, h('label', 'Chat ID'), tg.chatId),
+      h('div.field', { style: 'flex:1.4;min-width:180px' }, h('label', 'Jeton BotFather'), tg.token)),
+    h('div.row', { style: 'margin-bottom:22px' }, tryBtn('telegram', 'Telegram')),
+    h('h3', icon('alert'), 'Webhook générique (JSON)'),
+    h('div.field', sw(wh.enabled, 'Envoyer les alertes vers un Webhook HTTPS')),
+    h('div.field', h('label', 'URL du Webhook (HTTPS)'), wh.url),
+    h('div.field', h('label', 'Jeton Bearer (optionnel)'), wh.token),
+    h('div.row', { style: 'margin-bottom:22px' }, tryBtn('webhook', 'le Webhook')),
     h('h3', icon('check'), 'Quelles alertes ?'),
     EV.map(([k, t, hint]) => h('div.field', h('label.switch', ev[k], h('span.t'), h('span', h('b', t), h('span.faint', { style: 'font-size:12px' }, ' · ' + hint))))),
     h('div.field', { style: 'margin-top:18px' }, h('label', 'Mot de passe de Dockage, pour enregistrer'), current),
@@ -263,9 +301,64 @@ async function settingsAlerts(body) {
 }
 
 function settingsUpdates(body) {
-  body.append(h('div.card.glass#cardschedule'), h('div.card.glass#cardcve'));
+  body.append(h('div.card.glass#cardschedule'), h('div.card.glass#cardregistries'), h('div.card.glass#cardcve'));
   paintSchedule(S.overview?.schedule || {});
+  paintRegistriesSettings();
   paintCveSettings();
+}
+
+async function paintRegistriesSettings() {
+  const card = $('#cardregistries'); if (!card) return;
+  let data = { available: false, list: [] };
+  try { data = await api('GET', '/api/registries'); } catch {}
+  if (!card.isConnected) return;
+  const hostIn = h('input.input.mono', { placeholder: 'ex. docker.io, ghcr.io, registry.exemple.fr:5000', required: true });
+  const userIn = h('input.input', { placeholder: 'Nom d’utilisateur', required: true });
+  const passIn = h('input.input', { type: 'password', placeholder: 'Jeton d’accès (PAT) ou mot de passe' });
+  const err = h('p.error');
+  const saveBtn = h('button.btn.primary.sm', { type: 'submit', disabled: !data.available }, icon('plus'), 'Enregistrer');
+  const presets = h('div.row', { style: 'gap:6px;flex-wrap:wrap;margin-bottom:10px' },
+    ['docker.io', 'ghcr.io', 'lscr.io', 'registry.gitlab.com'].map(p => h('button.btn.sm.ghost', {
+      type: 'button',
+      onclick: () => { hostIn.value = p; userIn.focus(); },
+    }, p)));
+  const form = h('form', { onsubmit: async e => {
+    e.preventDefault(); err.textContent = '';
+    await busy(saveBtn, async () => {
+      try {
+        await api('POST', '/api/registries', { host: hostIn.value.trim(), username: userIn.value.trim(), password: passIn.value });
+        toast('Registre enregistré (chiffré)', 'ok');
+        paintRegistriesSettings();
+      } catch (x) { err.textContent = x.message; }
+    });
+  } },
+    presets,
+    h('div.field', h('label', 'Registre'), hostIn),
+    h('div.row', { style: 'gap:10px;flex-wrap:wrap' },
+      h('div.field', { style: 'flex:1;min-width:160px' }, h('label', 'Identifiant'), userIn),
+      h('div.field', { style: 'flex:1;min-width:160px' }, h('label', 'Mot de passe / Token'), passIn)),
+    err,
+    saveBtn);
+
+  const rows = data.list.length
+    ? h('div.devlist', data.list.map(r => h('div.devrow',
+        h('div', h('b.mono', r.host), h('div.devmeta', `Identifiant : ${r.username}`)),
+        h('button.btn.sm.danger', {
+          type: 'button',
+          onclick: async () => {
+            if (!await confirmBox({ title: `Supprimer ${r.host} ?`, text: 'Dockage n’utilisera plus cet identifiant pour ce registre.', ok: 'Supprimer', danger: true })) return;
+            try { await api('DELETE', `/api/registries/${encodeURIComponent(r.id)}`); toast(`Registre ${r.host} supprimé`, 'ok'); paintRegistriesSettings(); }
+            catch (e) { toast(e.message, 'err'); }
+          },
+        }, icon('trash'), 'Supprimer'))))
+    : h('p.faint', { style: 'font-size:12.5px;margin-bottom:12px' }, 'Aucun registre privé configuré (accès anonyme utilisé).');
+
+  fill(card,
+    h('h3', icon('key'), 'Registres Docker privés'),
+    h('p.muted', { style: 'font-size:13px;margin-bottom:12px' }, 'Identifiants chiffrés utilisés pour vérifier les mises à jour (éviter les limites Docker Hub) et télécharger des images privées.'),
+    !data.available ? h('p.bkwarn', icon('alert'), ' Définissez SECRET_KEY dans .env pour pouvoir enregistrer des identifiants chiffrés.') : null,
+    rows,
+    h('div', { style: 'margin-top:14px' }, form));
 }
 
 async function paintStacksDirsSettings() {

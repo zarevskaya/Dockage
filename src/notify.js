@@ -20,10 +20,22 @@ const cfg = () => db.notify || {};
 const events = () => ({ ...DEFAULT_EVENTS, ...(cfg().events || {}) });
 const gotifyCfg = () => cfg().gotify || { enabled: false, url: '' };
 const emailCfg = () => cfg().email || { enabled: false, host: '', port: 587, security: 'auto', user: '', from: '', to: [] };
+const ntfyCfg = () => cfg().ntfy || { enabled: false, url: '' };
+const discordCfg = () => cfg().discord || { enabled: false };
+const telegramCfg = () => cfg().telegram || { enabled: false, chatId: '' };
+const webhookCfg = () => cfg().webhook || { enabled: false, url: '' };
 const token = () => secrets.open(gotifyCfg().secret, 'gotify') || '';
 const mailPass = () => secrets.open(emailCfg().secret, 'email') || '';
+const ntfyToken = () => secrets.open(ntfyCfg().secret, 'ntfy') || '';
+const discordUrl = () => secrets.open(discordCfg().secret, 'discord') || '';
+const telegramToken = () => secrets.open(telegramCfg().secret, 'telegram') || '';
+const webhookToken = () => secrets.open(webhookCfg().secret, 'webhook') || '';
 const gotifyActive = () => !!(gotifyCfg().enabled && gotifyCfg().url && token());
 const emailActive = () => { const e = emailCfg(); return !!(e.enabled && e.host && e.port && e.from && e.to?.length && (!e.user || mailPass())); };
+const ntfyActive = () => !!(ntfyCfg().enabled && ntfyCfg().url);
+const discordActive = () => !!(discordCfg().enabled && discordUrl());
+const telegramActive = () => !!(telegramCfg().enabled && telegramCfg().chatId && telegramToken());
+const webhookActive = () => !!(webhookCfg().enabled && webhookCfg().url);
 
 /* ---------- Validation ---------- */
 const NOT_HTTPS = 'Gotify doit être en HTTPS (adresse en https://) : sans chiffrement, le jeton et vos alertes passeraient en clair sur le réseau';
@@ -79,23 +91,97 @@ function setConfig(body) {
   if (!email.user) delete email.secret;                    // sans identifiant, pas de mot de passe gardé
   if (email.enabled && (!email.host || !email.from || !email.to.length)) throw bad(!email.host ? 'email.host' : !email.from ? 'email.from' : 'email.to', 'Indiquez le serveur d’envoi, l’expéditeur et au moins un destinataire');
   if (email.enabled && email.user && !email.secret) throw bad('email.pass', 'Indiquez le mot de passe du compte d’envoi');
+  // ntfy
+  const nt = body?.ntfy;
+  const ntfy = nt ? { enabled: nt.enabled === true, url: '', secret: cur.ntfy?.secret } : (cur.ntfy || { enabled: false, url: '' });
+  if (nt) {
+    if (nt.url) {
+      ntfy.url = cleanUrl(nt.url);
+      if (!ntfy.url) throw bad('ntfy.url', 'Adresse ntfy invalide : attendu https://ntfy.sh/mon-sujet');
+    }
+    if (nt.token !== undefined) {
+      if (nt.token === '') delete ntfy.secret;
+      else if (!validToken(nt.token)) throw bad('ntfy.token', 'Jeton ntfy invalide');
+      else if (!secrets.available()) throw bad('ntfy.token', NO_KEY);
+      else ntfy.secret = secrets.seal(nt.token, 'ntfy');
+    }
+    if (ntfy.enabled && !ntfy.url) throw bad('ntfy.url', 'Indiquez l’URL complète du sujet ntfy (ex. https://ntfy.sh/mon-sujet)');
+  }
+  // Discord
+  const dc = body?.discord;
+  const discord = dc ? { enabled: dc.enabled === true, secret: cur.discord?.secret } : (cur.discord || { enabled: false });
+  if (dc) {
+    if (dc.url !== undefined) {
+      if (dc.url === '') delete discord.secret;
+      else {
+        const u = cleanUrl(dc.url);
+        if (!u || !/^https:\/\/(?:discord\.com|discordapp\.com|ptb\.discord\.com|canary\.discord\.com)\/api\/webhooks\//i.test(u)) {
+          throw bad('discord.url', 'Webhook Discord invalide (attendu https://discord.com/api/webhooks/…)');
+        }
+        if (!secrets.available()) throw bad('discord.url', NO_KEY);
+        discord.secret = secrets.seal(u, 'discord');
+      }
+    }
+    if (discord.enabled && !discord.secret) throw bad('discord.url', 'Indiquez l’URL du webhook Discord');
+  }
+  // Telegram
+  const tg = body?.telegram;
+  const telegram = tg ? { enabled: tg.enabled === true, chatId: '', secret: cur.telegram?.secret } : (cur.telegram || { enabled: false, chatId: '' });
+  if (tg) {
+    if (tg.chatId !== undefined) {
+      const cid = String(tg.chatId || '').trim();
+      if (cid && !/^-?\d{4,20}$/.test(cid)) throw bad('telegram.chatId', 'Chat ID Telegram invalide (chiffres uniquement)');
+      telegram.chatId = cid;
+    }
+    if (tg.token !== undefined) {
+      if (tg.token === '') delete telegram.secret;
+      else if (!validToken(tg.token)) throw bad('telegram.token', 'Jeton de bot Telegram invalide');
+      else if (!secrets.available()) throw bad('telegram.token', NO_KEY);
+      else telegram.secret = secrets.seal(tg.token, 'telegram');
+    }
+    if (telegram.enabled && (!telegram.chatId || !telegram.secret)) throw bad(!telegram.chatId ? 'telegram.chatId' : 'telegram.token', 'Indiquez le jeton du bot et le Chat ID Telegram');
+  }
+  // Webhook générique
+  const wh = body?.webhook;
+  const webhook = wh ? { enabled: wh.enabled === true, url: '', secret: cur.webhook?.secret } : (cur.webhook || { enabled: false, url: '' });
+  if (wh) {
+    if (wh.url) {
+      webhook.url = cleanUrl(wh.url);
+      if (!webhook.url) throw bad('webhook.url', 'Adresse Webhook invalide (https:// obligatoire)');
+    }
+    if (wh.token !== undefined) {
+      if (wh.token === '') delete webhook.secret;
+      else if (!validToken(wh.token)) throw bad('webhook.token', 'Jeton Bearer Webhook invalide');
+      else if (!secrets.available()) throw bad('webhook.token', NO_KEY);
+      else webhook.secret = secrets.seal(wh.token, 'webhook');
+    }
+    if (webhook.enabled && !webhook.url) throw bad('webhook.url', 'Indiquez l’URL HTTPS du webhook');
+  }
   // Évènements
   const evOut = { ...DEFAULT_EVENTS };
   for (const k of EVENTS) if (typeof ev[k] === 'boolean') evOut[k] = ev[k];
   if (!gotify.secret) delete gotify.secret;
   if (!email.secret) delete email.secret;
-  db.notify = { gotify, email, events: evOut };
+  if (!ntfy.secret) delete ntfy.secret;
+  if (!discord.secret) delete discord.secret;
+  if (!telegram.secret) delete telegram.secret;
+  if (!webhook.secret) delete webhook.secret;
+  db.notify = { gotify, email, ntfy, discord, telegram, webhook, events: evOut };
   save();
 }
 
 // Ce que voit la page : jamais les secrets, seulement s'ils sont là.
 function view() {
-  const g = gotifyCfg(), e = emailCfg();
+  const g = gotifyCfg(), e = emailCfg(), n = ntfyCfg(), d = discordCfg(), t = telegramCfg(), w = webhookCfg();
   return {
     secretKey: secrets.available(),
     gotify: { enabled: !!g.enabled, url: g.url || '', hasToken: !!g.secret, readable: !g.secret || !!token() },
     email: { enabled: !!e.enabled, host: e.host || '', port: e.port || 587, security: e.security || 'auto', user: e.user || '', from: e.from || '', to: e.to || [],
       hasPassword: !!e.secret, readable: !e.secret || !!mailPass() },
+    ntfy: { enabled: !!n.enabled, url: n.url || '', hasToken: !!n.secret, readable: !n.secret || !!ntfyToken() },
+    discord: { enabled: !!d.enabled, hasUrl: !!d.secret, readable: !d.secret || !!discordUrl() },
+    telegram: { enabled: !!t.enabled, chatId: t.chatId || '', hasToken: !!t.secret, readable: !t.secret || !!telegramToken() },
+    webhook: { enabled: !!w.enabled, url: w.url || '', hasToken: !!w.secret, readable: !w.secret || !!webhookToken() },
     events: events(),
   };
 }
@@ -192,14 +278,86 @@ async function mail({ title, message }, override = null) {
     text: `${message}\n\n--\nDockage · pour changer ces alertes : Réglages › Alertes.` });
 }
 
+async function sendNtfy({ title, message, priority = 5 }, override = null) {
+  const cur = ntfyCfg();
+  const url = override?.url ? cleanUrl(override.url) : cur.url;
+  const tok = override?.token ? override.token : (url === cur.url ? ntfyToken() : '');
+  if (!url) return { ok: false, error: 'ntfy n’est pas configuré' };
+  const u = new URL(url);
+  const target = await resolveTarget(u.hostname);
+  if (target.error) return { ok: false, error: `ntfy : ${target.error}` };
+  try {
+    const prio = priority >= 7 ? '4' : priority <= 3 ? '2' : '3';
+    const headers = { 'Content-Type': 'text/plain; charset=utf-8', 'User-Agent': 'Dockage', Title: `Dockage : ${title}`.replace(/[\r\n]/g, ' '), Priority: prio };
+    if (tok) headers.Authorization = 'Bearer ' + tok;
+    const r = await postJsonPinned(u, target.addrs, headers, String(message || ''));
+    return r.status >= 200 && r.status < 300 ? { ok: true } : { ok: false, error: `ntfy a répondu ${r.status}` };
+  } catch (e) { return { ok: false, error: `ntfy injoignable (${e.message})` }; }
+}
+
+async function sendDiscord({ title, message }, override = null) {
+  const url = override?.url ? cleanUrl(override.url) : discordUrl();
+  if (!url || !/^https:\/\/(?:discord\.com|discordapp\.com|ptb\.discord\.com|canary\.discord\.com)\/api\/webhooks\//i.test(url)) {
+    return { ok: false, error: 'Webhook Discord non configuré ou invalide' };
+  }
+  const u = new URL(url);
+  const target = await resolveTarget(u.hostname);
+  if (target.error) return { ok: false, error: `Discord : ${target.error}` };
+  try {
+    const r = await postJsonPinned(u, target.addrs,
+      { 'Content-Type': 'application/json', 'User-Agent': 'Dockage' },
+      JSON.stringify({ username: 'Dockage', embeds: [{ title: String(title || 'Dockage').slice(0, 256), description: String(message || '').slice(0, 4000), color: 0x8b7bff }] }));
+    return r.status >= 200 && r.status < 300 ? { ok: true } : { ok: false, error: `Discord a répondu ${r.status}` };
+  } catch (e) { return { ok: false, error: `Discord injoignable (${e.message})` }; }
+}
+
+async function sendTelegram({ title, message }, override = null) {
+  const cur = telegramCfg();
+  const chatId = override?.chatId ? String(override.chatId).trim() : cur.chatId;
+  const tok = override?.token ? override.token : telegramToken();
+  if (!chatId || !tok) return { ok: false, error: 'Telegram n’est pas configuré' };
+  const u = new URL(`https://api.telegram.org/bot${encodeURIComponent(tok)}/sendMessage`);
+  const target = await resolveTarget(u.hostname);
+  if (target.error) return { ok: false, error: `Telegram : ${target.error}` };
+  try {
+    const r = await postJsonPinned(u, target.addrs,
+      { 'Content-Type': 'application/json', 'User-Agent': 'Dockage' },
+      JSON.stringify({ chat_id: chatId, text: `Dockage — ${title}\n\n${message}` }));
+    return r.status >= 200 && r.status < 300 ? { ok: true } : { ok: false, error: `Telegram a répondu ${r.status}` };
+  } catch (e) { return { ok: false, error: `Telegram injoignable (${e.message})` }; }
+}
+
+async function sendWebhook({ title, message, priority = 5 }, override = null) {
+  const cur = webhookCfg();
+  const url = override?.url ? cleanUrl(override.url) : cur.url;
+  const tok = override?.token ? override.token : (url === cur.url ? webhookToken() : '');
+  if (!url) return { ok: false, error: 'Webhook n’est pas configuré' };
+  const u = new URL(url);
+  const target = await resolveTarget(u.hostname);
+  if (target.error) return { ok: false, error: `Webhook : ${target.error}` };
+  try {
+    const headers = { 'Content-Type': 'application/json', 'User-Agent': 'Dockage' };
+    if (tok) headers.Authorization = 'Bearer ' + tok;
+    const r = await postJsonPinned(u, target.addrs, headers,
+      JSON.stringify({ app: 'Dockage', title, message, priority, timestamp: new Date().toISOString() }));
+    return r.status >= 200 && r.status < 300 ? { ok: true } : { ok: false, error: `Webhook a répondu ${r.status}` };
+  } catch (e) { return { ok: false, error: `Webhook injoignable (${e.message})` }; }
+}
+
 const CHANNELS = [
   { id: 'gotify', label: 'Gotify', on: gotifyActive, send: gotify },
   { id: 'email', label: 'e-mail', on: emailActive, send: mail },
+  { id: 'ntfy', label: 'ntfy', on: ntfyActive, send: sendNtfy },
+  { id: 'discord', label: 'Discord', on: discordActive, send: sendDiscord },
+  { id: 'telegram', label: 'Telegram', on: telegramActive, send: sendTelegram },
+  { id: 'webhook', label: 'Webhook', on: webhookActive, send: sendWebhook },
 ];
 
 // Message d'essai sur un canal, avec les réglages saisis (ou ceux enregistrés).
-const sendTest = (channel, override = null) => (channel === 'gotify' ? gotify : mail)(
-  { title: 'Essai', message: 'Ceci est une alerte d’essai de Dockage. Si vous la lisez, tout fonctionne.' }, override);
+const sendTest = (channel, override = null) => {
+  const ch = CHANNELS.find(c => c.id === channel) || CHANNELS[1];
+  return ch.send({ title: 'Essai', message: 'Ceci est une alerte d’essai de Dockage. Si vous la lisez, tout fonctionne.' }, override);
+};
 
 // Alerte sur chaque canal actif, si l'évènement est coché. Un échec est noté au journal, au plus une fois par heure et par canal.
 const lastFail = {};

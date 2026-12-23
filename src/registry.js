@@ -6,6 +6,8 @@ const http = require('http');
 const https = require('https');
 const { splitRef } = require('./docker');
 const { isReservedIp, isPrivateIp, resolveTarget, pinnedLookup } = require('./net');
+let registries = null;
+try { registries = require('./registries'); } catch {}
 
 const ACCEPT = [
   'application/vnd.oci.image.index.v1+json',
@@ -154,19 +156,20 @@ function rememberToken(key, token, until) {
   while (tokens.size >= TOKENS_MAX) tokens.delete(tokens.keys().next().value);
   tokens.set(key, { token, until });
 }
-async function getToken(challenge, path, base, { forceRefresh = false } = {}) {
+async function getToken(challenge, path, base, { forceRefresh = false, cred = null } = {}) {
   if (!realmAllowed(challenge.realm, base)) {
     let shown = challenge.realm; try { shown = new URL(challenge.realm).origin; } catch {}
     throw new Error(`adresse d’autorisation refusée : ${String(shown).slice(0, 100)} (seulement HTTPS)`);
   }
-  const key = `${challenge.realm}|${path}`;
+  const key = `${challenge.realm}|${path}|${cred?.username || ''}`;
   if (forceRefresh) tokens.delete(key);
   const t = tokens.get(key);
   if (t && t.until > Date.now()) return t.token;
   const url = new URL(challenge.realm);
   if (challenge.service) url.searchParams.set('service', challenge.service);
   url.searchParams.set('scope', challenge.scope || `repository:${path}:pull`);
-  const r = await safeFetch(url.toString(), {}, base);
+  const headers = cred ? { Authorization: 'Basic ' + Buffer.from(`${cred.username}:${cred.password}`).toString('base64') } : {};
+  const r = await safeFetch(url.toString(), { headers }, base);
   if (!r.ok) {
     r.res.resume();
     const err = new Error(`autorisation refusée par le registre (${r.status})`);
@@ -189,25 +192,35 @@ async function remoteDigestOnce(ref) {
   if (digest) return digest;
   const base = baseUrl(host);
   const url = `${base}/v2/${path}/manifests/${encodeURIComponent(tag)}`;
+  const cred = registries?.authFor ? registries.authFor(host) : null;
   // Seul l'en-tête compte : le corps éventuel (GET) est abandonné sans être lu.
-  const ask = async (method, auth) => {
-    const r = await safeFetch(url, { method, headers: { Accept: ACCEPT, ...(auth && { Authorization: 'Bearer ' + auth }) } }, base);
+  const ask = async (method, authHeader) => {
+    const r = await safeFetch(url, { method, headers: { Accept: ACCEPT, ...(authHeader && { Authorization: authHeader }) } }, base);
     r.res.resume();
     return r;
   };
   let res = await ask('HEAD');
   if (res.status === 401) {
-    const ch = parseChallenge(res.headers['www-authenticate']);
-    if (!ch?.realm) throw new Error('image privée ou registre qui demande un identifiant');
-    const cached = tokens.has(`${ch.realm}|${path}`);
-    let token = await getToken(ch, path, base);
-    res = await ask('HEAD', token);
-    // Jeton mis en cache expiré prématurément : on le renouvelle une fois.
-    if (res.status === 401 && cached) {
-      token = await getToken(ch, path, base, { forceRefresh: true });
-      res = await ask('HEAD', token);
+    const www = String(res.headers['www-authenticate'] || '');
+    const ch = parseChallenge(www);
+    if (ch?.realm) {
+      const cacheKey = `${ch.realm}|${path}|${cred?.username || ''}`;
+      const cached = tokens.has(cacheKey);
+      let token = await getToken(ch, path, base, { cred });
+      res = await ask('HEAD', 'Bearer ' + token);
+      // Jeton mis en cache expiré prématurément : on le renouvelle une fois.
+      if (res.status === 401 && cached) {
+        token = await getToken(ch, path, base, { forceRefresh: true, cred });
+        res = await ask('HEAD', 'Bearer ' + token);
+      }
+      if (res.ok && !res.headers['docker-content-digest']) res = await ask('GET', 'Bearer ' + token);
+    } else if (/^basic/i.test(www.trim()) && cred) {
+      const basic = 'Basic ' + Buffer.from(`${cred.username}:${cred.password}`).toString('base64');
+      res = await ask('HEAD', basic);
+      if (res.ok && !res.headers['docker-content-digest']) res = await ask('GET', basic);
+    } else {
+      throw new Error('image privée ou registre qui demande un identifiant');
     }
-    if (res.ok && !res.headers['docker-content-digest']) res = await ask('GET', token);
   } else if (res.ok && !res.headers['docker-content-digest']) res = await ask('GET');
   if (res.status === 401 || res.status === 403) throw new Error('image privée : accès refusé par le registre');
   if (res.status === 404) throw new Error(`étiquette « ${tag} » introuvable sur le registre`);

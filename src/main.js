@@ -14,7 +14,7 @@ const agents = require('./agents');
 const execWs = require('./exec-ws');
 
 const router = createRouter();
-for (const name of ['auth', 'containers', 'stacks', 'updates', 'images', 'backups', 'notify', 'ui', 'agents', 'cve']) require('./routes/' + name)(router);
+for (const name of ['auth', 'containers', 'stacks', 'resources', 'registries', 'updates', 'images', 'backups', 'notify', 'ui', 'agents', 'cve']) require('./routes/' + name)(router);
 
 const SECURITY_HEADERS = {
   'Content-Security-Policy': ["default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data:",

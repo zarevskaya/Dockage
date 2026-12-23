@@ -39,8 +39,10 @@ function renderStacks(sub) {
     return;
   }
 
+  const tplBtn = h('button.btn', { type: 'button', onclick: () => openTemplatesModal() }, icon('sparkles'), 'Modèles');
+  const gitBtn = h('button.btn', { type: 'button', onclick: () => openGitImportModal() }, icon('git'), 'Depuis Git');
   const newBtn = h('button.btn.primary', { type: 'button', onclick: () => openCreateStackModal() }, icon('layers'), 'Nouvelle stack');
-  const refreshBtn = h('button.btn', { type: 'button', onclick: e => busy(e.currentTarget, loadStacksList) }, icon('update'), 'Rescanner');
+  const refreshBtn = h('button.btn.ghost', { type: 'button', onclick: e => busy(e.currentTarget, loadStacksList) }, icon('update'), 'Rescanner');
   const search = h('div.search', icon('search'), h('input.input', { placeholder: 'Rechercher une stack, un dossier…', value: STACK_FILTER.query,
     oninput: e => { STACK_FILTER.query = e.target.value; paintStacksList(); } }));
   const seg = h('div.seg', [
@@ -59,7 +61,7 @@ function renderStacks(sub) {
   }, l)));
 
   page.append(h('div.page',
-    pageHead('Stacks', h('span#stacks-sub', 'Découverte Compose (local & agents)'), refreshBtn, newBtn),
+    pageHead('Stacks', h('span#stacks-sub', 'Découverte Compose (local & agents)'), refreshBtn, tplBtn, gitBtn, newBtn),
     h('div#stacktabs'),
     h('div#stacks-notice'),
     h('div.toolbar', search, seg, h('span.spacer'), h('div.viewopts#stacks-viewopts')),
@@ -786,8 +788,69 @@ function confirmStackDown(project) {
   });
 }
 
-async function openCreateStackModal() {
-  const nameInp = h('input.input', { placeholder: 'ex: mon-service' });
+async function openTemplatesModal() {
+  const listBox = h('div.tplgrid', h('div.skel', { style: 'height:80px' }));
+  const close = () => { m.remove(); document.removeEventListener('keydown', onEsc); };
+  const onEsc = e => { if (e.key === 'Escape') close(); };
+  const m = h('div.modal', { role: 'dialog', 'aria-modal': 'true', onclick: e => { if (e.target === m) close(); } },
+    h('div.box.glass', { style: 'width:min(760px,100%)' },
+      h('h3', icon('sparkles'), ' Modèles de stacks Compose'),
+      h('p.muted', { style: 'margin-bottom:14px' }, 'Choisissez un modèle prêt à l’emploi : vous pourrez le personnaliser avant de le déployer.'),
+      listBox,
+      h('div.acts', h('button.btn.ghost', { type: 'button', onclick: close }, 'Fermer'))));
+  document.addEventListener('keydown', onEsc);
+  document.body.append(m);
+  try {
+    const r = await api('GET', '/api/stacks/templates');
+    const tpls = r?.templates || [];
+    fill(listBox, tpls.map(t => h('button.tplcard', {
+      type: 'button',
+      onclick: () => { close(); openCreateStackModal({ project: t.project, compose: t.compose, env: t.env }); },
+    },
+      h('div.tpl-top', h('b', t.name), h('span.tag', t.category)),
+      h('span.faint', t.desc))));
+  } catch (e) { fill(listBox, h('p.error', e.message)); }
+}
+
+function openGitImportModal() {
+  const urlIn = h('input.input.mono', { placeholder: 'https://github.com/utilisateur/depot (ou URL raw HTTPS)', required: true });
+  const brIn = h('input.input.mono', { value: 'main', placeholder: 'main' });
+  const fileIn = h('input.input.mono', { value: 'docker-compose.yml', placeholder: 'docker-compose.yml' });
+  const err = h('p.error');
+  const goBtn = h('button.btn.primary', { type: 'submit' }, icon('git'), 'Importer');
+  const close = () => { m.remove(); document.removeEventListener('keydown', onEsc); };
+  const onEsc = e => { if (e.key === 'Escape') close(); };
+  const submit = async e => {
+    e.preventDefault(); err.textContent = '';
+    await busy(goBtn, async () => {
+      try {
+        const r = await api('POST', '/api/stacks/git-fetch', {
+          repoUrl: urlIn.value.trim(),
+          branch: brIn.value.trim() || 'main',
+          composePath: fileIn.value.trim() || 'docker-compose.yml',
+        });
+        close();
+        openCreateStackModal({ project: r.project, compose: r.compose, env: r.env || '' });
+      } catch (x) { err.textContent = x.message; }
+    });
+  };
+  const m = h('div.modal', { role: 'dialog', 'aria-modal': 'true', onclick: e => { if (e.target === m) close(); } },
+    h('form.box.glass', { style: 'width:min(560px,100%)', onsubmit: submit },
+      h('h3', icon('git'), ' Importer une stack depuis Git'),
+      h('p.muted', { style: 'margin-bottom:14px' }, 'Récupère le fichier Compose depuis GitHub, GitLab ou une URL HTTPS directe pour le pré-remplir dans l’éditeur.'),
+      h('div.field', h('label', 'URL du dépôt ou du fichier HTTPS'), urlIn),
+      h('div.row', { style: 'gap:10px;flex-wrap:wrap' },
+        h('div.field', { style: 'flex:1;min-width:120px' }, h('label', 'Branche'), brIn),
+        h('div.field', { style: 'flex:1.6;min-width:180px' }, h('label', 'Chemin du fichier Compose'), fileIn)),
+      err,
+      h('div.acts', h('button.btn.ghost', { type: 'button', onclick: close }, 'Annuler'), goBtn)));
+  document.addEventListener('keydown', onEsc);
+  document.body.append(m);
+  urlIn.focus();
+}
+
+async function openCreateStackModal(preset = null) {
+  const nameInp = h('input.input', { placeholder: 'ex: mon-service', value: preset?.project || '' });
   const rootSel = h('select.input');
   const nodeOptions = [
     { id: 'local', name: S.localName || 'Local' },
@@ -796,7 +859,7 @@ async function openCreateStackModal() {
   const initialNode = S.node !== 'all' && nodeOptions.some(n => n.id === S.node) ? S.node : 'local';
   const nodeSel = h('select.input', { onchange: () => syncNodeDirs(nodeSel.value) },
     nodeOptions.map(n => h('option', { value: n.id, selected: n.id === initialNode }, n.name)));
-  const envInp = h('textarea.input.mono', { rows: 3, placeholder: 'TZ=Europe/Paris\n# Variables d’environnement optionnelles' });
+  const envInp = h('textarea.input.mono', { rows: 3, placeholder: 'TZ=Europe/Paris\n# Variables d’environnement optionnelles', value: preset?.env || '' });
   const editorHost = h('div.editor-host', { style: 'height:240px' });
   const errEl = h('p.error');
   const createBtn = h('button.btn', { type: 'button', onclick: () => submit(false) }, 'Créer');
@@ -886,7 +949,7 @@ async function openCreateStackModal() {
   syncNodeDirs(initialNode);
   loadScriptOnce('/vendor/codemirror.js').then(() => {
     if (!closed && editorHost.isConnected) {
-      ed = window.DockageEditor.createEditor(editorHost, { value: sample, mode: 'yaml' });
+      ed = window.DockageEditor.createEditor(editorHost, { value: preset?.compose || sample, mode: 'yaml' });
     }
   }).catch(e => { if (!closed) errEl.textContent = e.message; });
 }

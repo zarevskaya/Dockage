@@ -491,6 +491,72 @@ function createAgentRuntime(opts = {}) {
       case 'images.prune':
         return core.pruneUnusedImages(params.ids, replacedMap);
 
+      case 'networks.list': {
+        const [nets, ctrs] = await Promise.all([docker.networks(), docker.containers().catch(() => [])]);
+        const sys = new Set(['bridge', 'host', 'none']);
+        const byNet = new Map();
+        for (const c of ctrs || []) {
+          const cname = core.nameOf(c);
+          for (const [nName, info] of Object.entries(c.NetworkSettings?.Networks || {})) {
+            const k = info?.NetworkID || nName;
+            if (!byNet.has(k)) byNet.set(k, []);
+            byNet.get(k).push({ id: c.Id, name: cname, state: c.State || 'exited', ipv4: info?.IPAddress || '' });
+          }
+        }
+        return (Array.isArray(nets) ? nets : []).map(n => {
+          const cfg = n.IPAM?.Config?.[0] || {};
+          return {
+            id: n.Id, name: n.Name, driver: n.Driver || 'bridge', scope: n.Scope || 'local',
+            internal: !!n.Internal, subnet: cfg.Subnet || '', gateway: cfg.Gateway || '',
+            created: n.Created || '', system: sys.has(n.Name),
+            containers: (byNet.get(n.Id) || byNet.get(n.Name) || []).sort((a, b) => a.name.localeCompare(b.name)),
+          };
+        });
+      }
+      case 'networks.create':
+        return docker.createNetwork(params.payload || {});
+      case 'networks.remove':
+        return docker.removeNetwork(String(params.id || ''));
+      case 'networks.prune':
+        return docker.pruneNetworks();
+
+      case 'volumes.list': {
+        const [volRes, ctrs, df] = await Promise.all([
+          docker.volumes(),
+          docker.containers().catch(() => []),
+          docker.systemDf().catch(() => null),
+        ]);
+        const usage = new Map();
+        for (const v of df?.Volumes || []) if (v?.Name) usage.set(v.Name, { size: v.UsageData?.Size ?? -1, refCount: v.UsageData?.RefCount ?? 0 });
+        const byVol = new Map();
+        for (const c of ctrs || []) {
+          const cname = core.nameOf(c);
+          for (const m of c.Mounts || []) {
+            if (m?.Type === 'volume' && m.Name) {
+              if (!byVol.has(m.Name)) byVol.set(m.Name, []);
+              byVol.get(m.Name).push({ id: c.Id, name: cname, state: c.State || 'exited', rw: m.RW !== false });
+            }
+          }
+        }
+        return (volRes?.Volumes || []).map(v => {
+          const u = usage.get(v.Name), attached = byVol.get(v.Name) || [];
+          const size = Number.isFinite(v.UsageData?.Size) && v.UsageData.Size >= 0 ? v.UsageData.Size : (u && u.size >= 0 ? u.size : null);
+          const refCount = Math.max(attached.length, u?.refCount || 0, v.UsageData?.RefCount || 0);
+          return {
+            name: v.Name, driver: v.Driver || 'local', scope: v.Scope || 'local',
+            mountpoint: v.Mountpoint || '', created: v.CreatedAt || '',
+            size, refCount, inUse: refCount > 0,
+            containers: attached.sort((a, b) => a.name.localeCompare(b.name)),
+          };
+        });
+      }
+      case 'volumes.create':
+        return docker.createVolume({ Name: String(params.Name || ''), Driver: String(params.Driver || 'local') });
+      case 'volumes.remove':
+        return docker.removeVolume(String(params.name || ''), !!params.force);
+      case 'volumes.prune':
+        return docker.pruneVolumes();
+
       case 'agent.update.start': {
         if (!canSelfUpdate) {
           throw Object.assign(new Error('Auto-mise à jour désactivée sur cet agent (ajoutez ALLOW_SELF_UPDATE=true dans son docker-compose.yml)'), { status: 403 });
