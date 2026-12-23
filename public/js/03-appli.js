@@ -109,11 +109,13 @@ async function startApp({ afterLogin = false } = {}) {
     },
   }, icon('chevron'));
   const side = h('aside.side', h('div.brand', logoSvg(), h('div.brand-txt',
-      h('div.brand-line', h('b#brand-name', brandName()), typeof APP_VERSION === 'string' && APP_VERSION ? h('span.ver-badge', 'v' + APP_VERSION) : null),
+      h('b#brand-name', brandName()),
       h('small#brand-sub', brandSub('Gestion des conteneurs'))), collapseBtn),
     nav,
     h('div.side-foot', unsafeHttp() ? h('button.httpwarn', { onclick: riskModal, title: 'Pourquoi c’est risqué' }, icon('alert'), h('span.nav-lbl', 'Connexion non chiffrée')) : null,
-      h('div.hostcard#hostcard'), h('button.btn.ghost.sm.side-logout', { onclick: logout, title: 'Se déconnecter' }, icon('logout'), h('span.nav-lbl', 'Se déconnecter'))));
+      h('div.hostcard#hostcard'),
+      h('button.btn.ghost.sm.side-logout', { onclick: logout, title: 'Se déconnecter' }, icon('logout'), h('span.nav-lbl', 'Se déconnecter')),
+      typeof APP_VERSION === 'string' && APP_VERSION ? h('div.side-ver', 'v' + APP_VERSION) : null));
   const main = h('main.main', h('div.mobile-top', h('button.ib', { type: 'button', onclick: e => { e.stopPropagation(); side.classList.toggle('open'); }, 'aria-label': 'Menu' }, icon('menu')), logoSvg('logo'), h('b#mobile-brand-name', brandName())),
     h('div#page'));
   shell.append(side, main);
