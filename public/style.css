@@ -387,7 +387,8 @@ a.porttag:hover,a.chip.mono:hover{background:rgba(var(--v-rgb),.2);border-color:
 .rthead.net.all,.rtrow.net.all{grid-template-columns:110px minmax(170px,1.1fr) 86px minmax(140px,.95fr) minmax(180px,1.4fr) 40px}
 .rthead.vol.all,.rtrow.vol.all{grid-template-columns:110px minmax(190px,1.3fr) 86px 86px minmax(170px,1.2fr) 40px}
 .rname{display:flex;align-items:center;gap:10px;min-width:0}
-.rname > div{min-width:0}
+.rname > div{flex:1;min-width:0;overflow:hidden}
+.rmount{font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rchips{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .ract{display:flex;justify-content:flex-end}
 
@@ -628,16 +629,19 @@ code.secret{font-size:12.5px;color:var(--text);background:rgba(var(--fg-rgb),.06
   .bulk-acts{order:3;flex:1 0 100%;display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
   .bulkbtn{width:100%;justify-content:center}
 
-  /* Réseaux & Volumes -> cartes empilées propres */
+  /* Réseaux & Volumes -> tuiles individuelles multi-lignes (zéro scroll horizontal) */
   .rthead{display:none!important}
-  .rtrow,.rtrow.net,.rtrow.vol,.rtrow.net.all,.rtrow.vol.all{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px;min-width:0}
-  .rtrow .rname{flex:1 1 calc(100% - 48px);order:1;min-width:0}
-  .rtrow .rname b{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
-  .rtrow .ract{flex:0 0 auto;order:2}
-  .rtrow .c-ragent{order:3}
-  .rtrow .c-rdriver{order:4}
-  .rtrow .c-rmeta{order:5;font-size:12px;color:var(--text2);text-align:left;max-width:100%;overflow-wrap:anywhere}
-  .rtrow .rchips{order:6;flex:1 0 100%}
+  .restable{background:transparent!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important;display:flex;flex-direction:column;gap:10px;width:100%;max-width:100%;overflow:visible}
+  .rtrow,.rtrow.net,.rtrow.vol,.rtrow.net.all,.rtrow.vol.all{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:8px 10px;padding:13px 14px;width:100%;max-width:100%;min-width:0;overflow:hidden;border-radius:var(--r2);border:1px solid var(--line2);background:rgba(var(--panel-rgb),var(--glass-a))}
+  .rtrow:last-child{border-bottom:1px solid var(--line2)}
+  .rtrow .rname{grid-column:1;grid-row:1;min-width:0;max-width:100%;align-items:flex-start}
+  .rtrow .rname b{display:block;white-space:normal;overflow-wrap:anywhere;word-break:break-word;line-height:1.3}
+  .rtrow .rmount{white-space:normal;overflow-wrap:anywhere;word-break:break-word;margin-top:2px;line-height:1.3}
+  .rtrow .ract{grid-column:2;grid-row:1;align-self:start}
+  .rtrow .c-ragent,.rtrow .c-rdriver,.rtrow .c-rmeta,.rtrow .rchips{grid-column:1 / -1;min-width:0;max-width:100%}
+  .rtrow .c-rmeta{font-size:12px;color:var(--text2);text-align:left;overflow-wrap:anywhere;word-break:break-word}
+  .rtrow .rchips{display:flex;flex-wrap:wrap;gap:6px}
+  .rtrow .rchips .chip{max-width:100%;height:auto;min-height:22px;padding:3px 8px;white-space:normal;overflow-wrap:anywhere;word-break:break-word}
 
   /* Modales, palette & cartes secondaires */
   .modal{padding:12px}

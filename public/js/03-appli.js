@@ -173,7 +173,7 @@ function selectNode(nodeId, goPage = false) {
     const dest = typeof goPage === 'string' && PAGES[goPage] ? goPage : 'conteneurs';
     if (S.page !== dest) location.hash = '#/' + dest;
     else route();
-  } else if (changed && (S.page === 'tableau-de-bord' || S.page === 'conteneurs' || S.page === 'stacks' || S.page === 'mises-a-jour' || S.page === 'securite' || S.page === 'nettoyage')) {
+  } else if (changed && (S.page === 'tableau-de-bord' || S.page === 'conteneurs' || S.page === 'stacks' || S.page === 'ressources' || S.page === 'mises-a-jour' || S.page === 'securite' || S.page === 'nettoyage')) {
     route();
   }
 }

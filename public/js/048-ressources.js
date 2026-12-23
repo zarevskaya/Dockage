@@ -134,7 +134,7 @@ function paintResources() {
           : h('span.faint', 'Aucun')),
         h('div.ract', delBtn));
     });
-    fill(box, h('div.table.glass', head, rows));
+    fill(box, h('div.table.restable.glass', head, rows));
   } else {
     const head = h('div.rthead.vol' + (isAll ? '.all' : ''),
       isAll ? h('div', 'Agent') : null,
@@ -168,7 +168,7 @@ function paintResources() {
           h('span.pkg-ic', icon('database')),
           h('div',
             h('b.mono', { title: v.name }, v.name),
-            v.mountpoint ? h('div.faint.mono', { style: 'font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap', title: v.mountpoint }, v.mountpoint) : null)),
+            v.mountpoint ? h('div.rmount.faint.mono', { title: v.mountpoint }, v.mountpoint) : null)),
         h('div.c-rdriver', h('span.tag.mono', v.driver)),
         h('div.c-rmeta.c-num', v.size !== null && v.size !== undefined ? bytes(v.size) : h('span.faint', '—')),
         h('div.rchips', v.containers?.length
@@ -176,7 +176,7 @@ function paintResources() {
           : h('span.chip.warn', 'Orphelin')),
         h('div.ract', delBtn));
     });
-    fill(box, h('div.table.glass', head, rows));
+    fill(box, h('div.table.restable.glass', head, rows));
   }
 }
 
