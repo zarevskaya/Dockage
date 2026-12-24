@@ -247,6 +247,7 @@ module.exports = router => {
 
       const sockMount = (meInfo.Mounts || []).find(m => m.Destination === '/var/run/docker.sock');
       const hostSock = sockMount?.Source || '/var/run/docker.sock';
+      const groupAdd = Array.isArray(meInfo.HostConfig?.GroupAdd) ? meInfo.HostConfig.GroupAdd : [];
       const helperName = `dockage-self-updater-${crypto.randomBytes(4).toString('hex')}`;
       const helperBody = {
         Image: pulled.Id,
@@ -256,6 +257,7 @@ module.exports = router => {
           `TARGET_CONTAINER_ID=${meInfo.Id}`,
           `TARGET_IMAGE_ID=${pulled.Id}`,
           `TARGET_IMAGE_REF=${ref}`,
+          ...(process.env.DOCKER_HOST ? [`DOCKER_HOST=${process.env.DOCKER_HOST}`] : []),
         ],
         Labels: { 'dockage.self.updater': 'true' },
         HostConfig: {
@@ -263,6 +265,7 @@ module.exports = router => {
           ReadonlyRootfs: true,
           CapDrop: ['ALL'],
           SecurityOpt: ['no-new-privileges:true'],
+          ...(groupAdd.length ? { GroupAdd: groupAdd } : {}),
           Binds: [`${hostSock}:/var/run/docker.sock`],
           Memory: 128 * 1024 * 1024,
           PidsLimit: 64,
