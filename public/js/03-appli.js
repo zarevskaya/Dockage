@@ -273,7 +273,7 @@ function renderNav() {
         icon(p.icon), h('span.nav-lbl', p.title),
         k === 'mises-a-jour' && n ? h('span.count', n)
           : k === 'securite' && sec.total ? h('span.count' + (sec.crit ? '.sec-crit' : '.sec-warn'), sec.total)
-          : k === 'serveurs' && S.agents.length ? h('span.count', `${onlineCount}/${S.agents.length}`)
+          : k === 'serveurs' && S.agents.length ? h('span.count' + (onlineCount === S.agents.length ? '.srv-ok' : onlineCount > 0 ? '.srv-warn' : '.srv-err'), `${onlineCount}/${S.agents.length}`)
           : null));
     }
   }
