@@ -11,7 +11,7 @@ const { spawn } = require('child_process');
 let _yaml = null;
 const getYaml = () => (_yaml ??= require('yaml'));
 const docker = require('./docker');
-const { DOCKER_SOCKET } = require('./config');
+const { DOCKER_SOCKET, parseStacksDirs } = require('./config');
 const core = require('./core');
 
 const COMPOSE_NAMES = ['compose.yaml', 'compose.yml', 'docker-compose.yaml', 'docker-compose.yml'];
@@ -39,18 +39,6 @@ function findComposeBin() {
     try { fs.accessSync(p, fs.constants.X_OK); return { bin: p, prefix: [] }; } catch {}
   }
   return { bin: 'docker', prefix: ['compose'] };
-}
-
-function parseStacksDirs(raw) {
-  const list = Array.isArray(raw) ? raw : String(raw || '').split(/[,:]+/);
-  const out = [];
-  for (const part of list) {
-    if (typeof part !== 'string') continue;
-    const p = part.trim().replace(/\/+$/, '');
-    if (!p || !p.startsWith('/') || p.includes('\0') || p.split('/').includes('..') || p === '/') continue;
-    if (!out.includes(p)) out.push(p);
-  }
-  return out.slice(0, 16);
 }
 
 function isInsideReal(targetReal, rootReal) {

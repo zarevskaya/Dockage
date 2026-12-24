@@ -646,6 +646,7 @@ function createAgentRuntime(opts = {}) {
         const actualSha = t.hash.digest('hex');
         if (expectedSha) {
           if (!/^[a-f0-9]{64}$/.test(expectedSha) || !crypto.timingSafeEqual(Buffer.from(actualSha, 'hex'), Buffer.from(expectedSha, 'hex'))) {
+            await docker.removeImage(t.imageId).catch(() => {});
             throw Object.assign(new Error('Empreinte SHA-256 de l’archive incorrecte'), { status: 400 });
           }
         }

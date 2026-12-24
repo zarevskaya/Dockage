@@ -19,10 +19,15 @@ catch {
 // Copie de sauvegarde (nouvelle version, ou celle du jour) AVANT de relire et de réécrire les réglages (voir backup.js).
 try { require('./backup').get().atStart(); } catch (e) { console.error(`  ATTENTION : sauvegarde des réglages impossible (${e.message})`); }
 
-function readJson(file, fallback) {
+function readJson(file, fallback, { tolerateCorrupt = false } = {}) {
   if (!fs.existsSync(file)) return fallback;
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); }
-  catch (e) { fatal(`data/${path.basename(file)} est illisible (${e.message}). Restaurez une sauvegarde de data/, ou déplacez ce fichier pour repartir de zéro.`); }
+  catch (e) {
+    if (!tolerateCorrupt) fatal(`data/${path.basename(file)} est illisible (${e.message}). Restaurez une sauvegarde de data/, ou déplacez ce fichier pour repartir de zéro.`);
+    console.error(`  ATTENTION : data/${path.basename(file)} est corrompu (${e.message}), réinitialisation.`);
+    try { fs.renameSync(file, file + '.corrupt'); } catch {}
+    return fallback;
+  }
 }
 const writeAtomic = (file, data) => { fs.writeFileSync(file + '.tmp', data, { mode: 0o600 }); fs.renameSync(file + '.tmp', file); };
 
@@ -30,7 +35,7 @@ const db = readJson(DB, { version: 1 });
 const bare = o => Object.assign(Object.create(null), o && typeof o === 'object' && !Array.isArray(o) ? o : {});
 db.settings = bare(db.settings);
 db.auto = bare(db.auto);            // nom du conteneur → true : mis à jour automatiquement la nuit
-let log = readJson(LOG, []);
+let log = readJson(LOG, [], { tolerateCorrupt: true });
 if (!Array.isArray(log)) log = [];
 let saveTimer = null;
 function flushDb() {

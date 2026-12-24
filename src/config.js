@@ -41,13 +41,12 @@ const DISKS_PATH = /^\/[A-Za-z0-9._\/-]{0,200}$/.test(env.DISKS_PATH || '') ? en
 
 // Stacks Docker Compose : répertoires racines autorisés (séparés par « , » ou « : »), montés 1:1 dans le conteneur.
 function parseStacksDirs(raw) {
-  if (!raw || typeof raw !== 'string') return [];
+  const list = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(/[,:]+/) : [];
   const out = [];
-  for (const part of raw.split(/[,:]+/)) {
+  for (const part of list) {
+    if (typeof part !== 'string') continue;
     const p = part.trim().replace(/\/+$/, '');
-    if (!p) continue;
-    if (!p.startsWith('/') || p.includes('\0') || p.split('/').includes('..')) continue;
-    if (p === '/') continue;
+    if (!p || !p.startsWith('/') || p.includes('\0') || p.split('/').includes('..') || p === '/') continue;
     if (!out.includes(p)) out.push(p);
   }
   return out.slice(0, 16);

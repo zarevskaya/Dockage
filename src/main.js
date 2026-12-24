@@ -126,7 +126,9 @@ function shutdown(signal) {
   if (stopping) return; stopping = true;
   console.log(`${signal} reçu : arrêt de Dockage…`);
   agents.closeAll();
-  server.close(); scheduler.stop(); flushLog();
+  server.close();
+  server.closeAllConnections?.();
+  scheduler.stop(); flushLog();
   setTimeout(() => process.exit(0), 1000).unref();
 }
 process.on('SIGTERM', () => shutdown('SIGTERM'));

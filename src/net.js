@@ -26,7 +26,7 @@ const isHttps = req => onDomain(req) || !!req.socket?.encrypted
    envoient son nom (evil.example.com) dans l'en-tête Host, et personne ne peut acheter un nom local. */
 const LOCAL_SUFFIXES = ['.local', '.lan', '.home', '.internal', '.home.arpa', '.localdomain'];
 function localHost(raw) {
-  if (!raw) return true;                                              // sans en-tête Host : pas un navigateur
+  if (!raw) return false;                                             // en-tête Host vide ou absent : refusé (hors /healthz)
   if (/^\[[0-9a-f:.]+\](:\d{1,5})?$/.test(raw)) return true;           // IPv6 : [fd00::20]:3088
   const m = /^([a-z0-9.-]+?)\.?(:\d{1,5})?$/.exec(raw);
   if (!m) return false;

@@ -169,12 +169,16 @@ module.exports = Object.assign(router => {
     ctx.send(200, { secret, uri: `otpauth://totp/${label}?secret=${secret}&issuer=Dockage&algorithm=SHA1&digits=6&period=30` });
   });
 
-  router.post('/api/2fa/enable', ({ req, send, body, sid }) => {
+  router.post('/api/2fa/enable', ctx => {
+    const { req, send, body, sid } = ctx;
     if (db.admin.totp) return send(409, { error: 'La double authentification est déjà active' });
     const p = pendingTotp.get(sid);
     if (!p || p.until < Date.now()) { pendingTotp.delete(sid); return send(410, { error: 'Activation expirée : recommencez' }); }
+    const { attempt, failed, succeeded } = limits(req, ctx);
+    if (!attempt()) return send(429, TOO_MANY);
     const step = auth.totpStep(p.secret, body.code);
-    if (step === null) return send(400, { error: 'Code incorrect : vérifiez l’heure du téléphone et réessayez' });
+    if (step === null) { failed(); return send(400, { error: 'Code incorrect : vérifiez l’heure du téléphone et réessayez' }); }
+    succeeded();
     pendingTotp.delete(sid);
     db.admin.totp = auth.saveTotpSecret(p.secret);
     db.admin.totpLast = step;

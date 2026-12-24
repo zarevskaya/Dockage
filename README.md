@@ -2,11 +2,11 @@
 
 <h1 align="center">Dockage</h1>
 
-<p align="center">Gérez et mettez à jour vos conteneurs Docker depuis une interface web moderne.<br>
-Compatible docker compose, OpenMediaVault, Cosmos, <code>docker run</code> et multi-serveurs.</p>
+<p align="center">Gérez, surveillez et mettez à jour vos conteneurs Docker depuis une interface web moderne.<br>
+Compatible Docker Compose, OpenMediaVault, Cosmos, <code>docker run</code> et multi-serveurs.</p>
 
 <p align="center">
-  <a href="https://github.com/zarevskaya/Dockage/releases"><img src="https://img.shields.io/badge/version-0.5.0-blue" alt="Version 0.5.0"></a>
+  <a href="https://github.com/zarevskaya/Dockage/releases"><img src="https://img.shields.io/badge/version-0.10.10-blue" alt="Version 0.10.10"></a>
   <img src="https://img.shields.io/badge/Docker-Compose-2496ED" alt="Docker Compose">
   <img src="https://img.shields.io/badge/Node.js-%E2%89%A522-339933" alt="Node.js >= 22">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-lightgrey" alt="Licence MIT"></a>
@@ -19,6 +19,33 @@ Compatible docker compose, OpenMediaVault, Cosmos, <code>docker run</code> et mu
 <p align="center">
   <img src="screenshots/overview.png" alt="Aperçu des conteneurs et mises à jour Dockage" width="100%">
 </p>
+
+**Dockage** est une application légère et auto-hébergée conçue pour un usage personnel ou homelab (**un seul compte administrateur**). Tout fonctionne dans un seul conteneur avec sa propre base de données intégrée : aucune base externe à installer ni à maintenir.
+
+---
+
+## Ce que Dockage permet de faire
+
+- **Conteneurs & surveillance en direct** — Tous vos conteneurs regroupés par projet Compose : état, ports, réseaux, consommation CPU et mémoire en temps réel. Démarrez, arrêtez, redémarrez, mettez en pause, recréez ou supprimez un conteneur, consultez les journaux filtrables, explorez l’**Inspect JSON** ou ouvrez une **console interactive (`xterm.js`)** sécurisée.
+- **Stacks Compose & éditeur web** — Découverte automatique de vos stacks (`STACKS_DIRS` + labels Docker) avec statuts `Running` / `Partial` / `Stopped` / `Orphaned`. Modifiez vos fichiers YAML et `.env` dans l’éditeur **CodeMirror** (masquage des secrets et validation avant sauvegarde atomique préservant les droits), lancez `Up`, `Stop`, `Restart`, `Pull`, `Update`, `Down` et suivez les logs agrégés en temps réel, **en local comme sur vos agents distants**.
+- **Agents distants (multi-serveurs)** — Pilotez plusieurs machines depuis une seule interface. L’agent établit une connexion sortante chiffrée (`wss://`) vers votre instance principale : **aucun port entrant à ouvrir** sur vos serveurs distants, avec enrôlement unique et authentification par clé Ed25519.
+- **Mises à jour automatiques avec délai de prudence** — Détection régulière des nouvelles images (Docker Hub, `ghcr.io`, `lscr.io`…), mise à jour manuelle ou programmée la nuit. Un **délai de prudence** (`AUTO_UPDATE_DELAY`, 2 jours par défaut) évite d’installer automatiquement une image fraîchement publiée qui pourrait être instable ou compromise. Dockage se met aussi à jour **en 1 clic** depuis **Réglages › Dockage**.
+- **Failles de sécurité (CVE · Trivy)** — Option activable dans **Réglages › Mises à jour** : analyse séquentielle de vos images (**serveur local et agents distants**) via un conteneur éphémère Trivy durci (socket en lecture seule). Affiche les badges Critique/Haute, propose un onglet **Sécurité** avec bouton **Patcher maintenant**, contourne le délai de prudence la nuit en cas de faille et envoie des alertes dédiées sans inondation.
+- **Alertes multi-canaux** — Recevez vos notifications sur **Gotify (HTTPS)**, **ntfy**, **Discord**, **Telegram**, **Webhook** ou **e-mail (SMTP)** : connexion depuis un nouvel appareil, échecs répétés, résumé des mises à jour nocturnes, mise à jour interrompue, alertes CVE et seuil d’espace disque.
+- **Registres privés** — Enregistrez vos accès Docker Hub, GHCR, GitLab, Harbor ou Forgejo dans l’interface pour vérifier les mises à jour et télécharger vos images privées (identifiants chiffrés).
+- **Sauvegardes chiffrées & nettoyage** — Sauvegarde automatique locale de la base (`data/sauvegardes/`, 7 dernières versions conservées) et **export/import portable chiffré (`.dockage-backup`)** protégé par phrase de passe pour migrer facilement vers un autre serveur. Inclut aussi le nettoyage des anciennes images inutilisées et la surveillance de l’espace disque (`DISKS_PATH`).
+
+---
+
+## Sécurité intégrée
+
+Dockage est conçu pour limiter l’impact en cas d’erreur ou d’attaque :
+
+- **Conteneur non-root en lecture seule** — Le conteneur lâche les privilèges `root` dès le démarrage, fonctionne avec un système de fichiers en lecture seule (`read_only: true`) et des capacités Linux réduites au strict minimum.
+- **Rollback automatique** — Si un conteneur mis à jour (ou Dockage lui-même) ne démarre pas ou échoue à son healthcheck, Dockage restaure automatiquement la version précédente.
+- **Compte protégé (2FA & anti-bruteforce)** — Double authentification par application (TOTP) avec codes de secours, limitation des tentatives de connexion et alerte en cas de nouvel appareil.
+- **Protection CSRF, DNS rebinding & reverse proxy** — Dockage vérifie l’origine des requêtes et n’accepte que les noms d’hôtes autorisés (`DOMAIN`, `ALLOWED_HOSTS`, réseau local) ainsi que les proxys déclarés (`TRUST_PROXY`), empêchant un site tiers malveillant d’agir à votre place.
+- **Secrets chiffrés et masqués** — Vos jetons d’alertes et mots de passe de registres privés sont chiffrés en AES-256-GCM grâce à `SECRET_KEY`, et les valeurs sensibles sont masquées dans l’interface.
 
 ---
 
@@ -38,23 +65,9 @@ docker logs dockage    # affiche le code d'installation
 
 > Vous préférez construire l'image localement ? `git clone https://github.com/zarevskaya/Dockage.git && cd Dockage`, décommentez `build: .` dans `docker-compose.yml`, puis `docker compose build --pull && docker compose up -d`. (Archives aussi disponibles sur [Releases](https://github.com/zarevskaya/Dockage/releases).)
 
-Ouvrez `http://IP-du-serveur:3088`, saisissez le code d'installation et créez votre compte.
+Ouvrez `http://IP-du-serveur:3088`, saisissez le code d'installation et créez votre compte administrateur.
 
-> **Important :** conservez une copie de `.env` (au moins `SECRET_KEY=`). Sans elle, les secrets d'alertes (Gotify, SMTP) sauvegardés sont illisibles.
-
----
-
-## Fonctionnalités
-
-- **Vue globale** — Tous vos conteneurs regroupés par projet compose : état, ports, réseaux, stack associée, CPU et mémoire en direct.
-- **Stacks Compose & Éditeur web** — Découverte automatique de vos stacks (`STACKS_DIRS` + labels Docker), statuts `Running` / `Partial` / `Stopped` / `Orphaned`, éditeur **CodeMirror** (YAML + `.env` avec masquage des secrets et validation avant sauvegarde atomique préservant les droits), actions `Up`, `Stop`, `Restart`, `Pull`, `Update`, `Down` et journaux agrégés en temps réel (**local et agents distants**).
-- **Actions, Inspect & Console (Exec)** — Démarrer, arrêter, redémarrer, pause/reprendre, recréer, kill, supprimer, logs en direct avec filtre, **Inspect JSON** recherchable et **console interactive (`xterm.js`)** relayée de façon sécurisée (ticket à usage unique).
-- **Mises à jour & rollback** — Détection régulière (Docker Hub, `ghcr.io`, `lscr.io`…), mise à jour manuelle ou automatique la nuit, **auto-mise à jour de Dockage en 1 clic** (Réglages › Dockage) et **retour en arrière automatique** si le nouveau conteneur ne démarre pas ou échoue au healthcheck.
-- **Failles de sécurité (CVE · Trivy)** — Option activable dans **Réglages › Mises à jour** : analyse séquentielle des images (**serveur local et agents distants**) via un conteneur éphémère Trivy durci (socket en lecture seule), badges Critique/Haute, onglet **Sécurité** avec bouton **Patcher maintenant**, contournement du délai de prudence la nuit et **alertes Gotify / e-mail dédiées** sans inondation.
-- **Nettoyage & disques** — Suppression des anciennes images inutilisées et surveillance de l'espace disque (`DISKS_PATH`).
-- **Alertes** — Notifications **Gotify (HTTPS)** et **e-mail (SMTP)** : nouvel appareil, échecs de connexion, résumé des mises à jour nocturnes, mise à jour interrompue.
-- **Multi-serveurs (Agents)** — Pilotage de plusieurs serveurs via connexion sortante `wss://` (zéro port ouvert côté distant), enrôlement unique et authentification Ed25519.
-- **Sécurité** — Protection DNS rebinding, blocage anti-bruteforce, 2FA (TOTP + codes de secours), variables d'environnement masquées, conteneur non-root en lecture seule.
+> **Important :** conservez une copie de `.env` (au moins `SECRET_KEY=`). Sans elle, les secrets d'alertes et de registres privés sauvegardés deviennent illisibles.
 
 ---
 
@@ -69,7 +82,7 @@ docker compose pull
 docker compose up -d
 ```
 
-Vos réglages (`.env`) et sauvegardes (`data/`) sont conservés.
+Vos réglages (`.env`) et vos données (`data/`) sont conservés.
 
 ---
 
@@ -86,7 +99,7 @@ Tout se règle dans `.env` (modèle commenté : [`.env.example`](.env.example)),
 | `DOMAIN` | *(vide)* | Domaine servi en HTTPS par un reverse proxy (ex. `docker.mondomaine.fr`) |
 | `ALLOWED_HOSTS` | *(vide)* | Sans `DOMAIN` : noms supplémentaires autorisés |
 | `TRUST_PROXY` | *(vide)* | IP du reverse proxy s'il est sur une autre machine |
-| `SECRET_KEY` | *(facultatif)* | Clé hexadécimale (`openssl rand -hex 32`) chiffrant les secrets d'alertes (Gotify, SMTP) |
+| `SECRET_KEY` | *(facultatif)* | Clé hexadécimale (`openssl rand -hex 32`) chiffrant les secrets d'alertes et registres privés |
 | `CHECK_HOURS` | `6` | Fréquence de vérification des mises à jour (heures) |
 | `AUTO_UPDATE_TIME` | `04:00` | Heure des mises à jour automatiques |
 | `AUTO_UPDATE_DELAY` | `2` | Délai de prudence avant auto-update (jours, `0` = aucun) |
@@ -94,6 +107,7 @@ Tout se règle dans `.env` (modèle commenté : [`.env.example`](.env.example)),
 | `DISK_ALERT` | `90` | Seuil d'alerte disque plein (%) |
 | `STACKS_DIRS` | *(vide)* | Dossiers racines de stacks Compose (séparés par `,`), à monter 1:1 en `:rw` |
 | `CONTAINER_NAME` | `dockage` | Nom du conteneur (utile si plusieurs instances sur la même machine) |
+| `DOCKER_SOCKET` | `/var/run/docker.sock` | Chemin du socket Docker dans le conteneur |
 
 - **Reverse proxy HTTPS** : pointez vers `http://127.0.0.1:3088` (ou `http://dockage:3000` sur un réseau Docker commun), puis définissez `DOMAIN`.
 - **N'ouvrez jamais** le port `3088` directement vers Internet (utilisez un VPN ou un reverse proxy HTTPS).
@@ -144,7 +158,7 @@ Si le serveur héberge son propre DNS local (AdGuard Home, Pi-hole, Technitium�
 
 - **Sauvegardes automatiques** : Dockage sauvegarde `data/db.json` et son journal dans `data/sauvegardes/` (7 dernières versions conservées).
 
-- **Conteneurs non mis à jour automatiquement** : images `build:`, images figées (`@sha256:…`), images privées et Dockage lui-même (mise à jour en 1 clic dans **Réglages › Dockage**).
+- **Conteneurs non mis à jour automatiquement** : images `build:`, images figées (`@sha256:…`), images privées sans identifiants configurés et Dockage lui-même (mise à jour en 1 clic dans **Réglages › Dockage**).
 
 </details>
 
