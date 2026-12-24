@@ -517,7 +517,7 @@ async function runBulkAction(action, items, btn) {
     const verb = { start: 'démarré', stop: 'arrêté', restart: 'redémarré', delete: 'supprimé' }[action];
     if (okCount) toast(`${plural(okCount, `conteneur ${verb}`, `conteneurs ${verb}s`)}`, 'ok');
     if (errs.length) toast(`${plural(errs.length, 'échec', 'échecs')} : ${errs[0]}`, 'err', 7000);
-    if (action === 'delete') C.selected.clear();
+    if (action === 'delete' || (okCount && !errs.length)) C.selected.clear();
     await refreshOverview();
   });
 }
@@ -525,28 +525,38 @@ async function runBulkAction(action, items, btn) {
 function paintBulkBar(list) {
   const box = $('#bulkbar'); if (!box) return;
   if (C.view !== 'tableau' || !list.length) { clear(box); return; }
-  const validKeys = new Set(list.filter(cSelectable).map(cSelKey));
-  for (const k of [...C.selected]) if (!validKeys.has(k)) C.selected.delete(k);
+  const allContainers = S.overview?.containers || list;
+  const allValidKeys = new Set(allContainers.filter(cSelectable).map(cSelKey));
+  for (const k of [...C.selected]) if (!allValidKeys.has(k)) C.selected.delete(k);
+  const selectable = list.filter(cSelectable);
   const picked = list.filter(c => C.selected.has(cSelKey(c)));
   if (!picked.length) { clear(box); return; }
+  const wasVisible = box.childElementCount > 0;
+  const allSelected = selectable.length > 0 && selectable.every(c => C.selected.has(cSelKey(c)));
   const mkBtn = (ic, label, action, cls = '') => h('button.btn.sm.bulkbtn' + cls, {
     type: 'button',
     title: label,
     onclick: e => runBulkAction(action, picked, e.currentTarget),
   }, icon(ic), h('span', label));
-  fill(box, h('div.bulkbar.glass', { role: 'region', 'aria-label': 'Actions sur la sélection' },
+  fill(box, h('div.bulkbar.glass' + (wasVisible ? '.noanim' : ''), { role: 'region', 'aria-label': 'Actions sur la sélection' },
     h('div.bulk-left',
-      h('span.bulk-count', icon('check'), plural(picked.length, 'sélectionné', 'sélectionnés'))),
+      h('span.bulk-count', icon('check'), `${picked.length} / ${selectable.length}`)),
     h('div.bulk-acts',
       mkBtn('play', 'Start', 'start', '.go'),
       mkBtn('stop', 'Stop', 'stop', '.halt'),
       mkBtn('restart', 'Redémarrer', 'restart'),
       mkBtn('trash', 'Supprimer', 'delete', '.danger')),
-    h('button.btn.sm.ghost.bulk-clear', {
-      type: 'button',
-      title: 'Effacer la sélection',
-      onclick: () => { C.selected.clear(); updateContainers(); },
-    }, icon('x'), h('span', 'Effacer'))));
+    h('div.bulk-right',
+      !allSelected ? h('button.btn.sm.ghost.bulk-clear', {
+        type: 'button',
+        title: 'Tout sélectionner',
+        onclick: () => { for (const c of selectable) C.selected.add(cSelKey(c)); updateContainers(); },
+      }, icon('check'), h('span', 'Tout sélectionner')) : null,
+      h('button.btn.sm.ghost.bulk-clear', {
+        type: 'button',
+        title: 'Tout désélectionner',
+        onclick: () => { C.selected.clear(); updateContainers(); },
+      }, icon('x'), h('span', 'Tout désélectionner')))));
 }
 
 /* ---------- Vue tableau ---------- */
@@ -579,11 +589,12 @@ function containerTable(list) {
     type: 'checkbox',
     checked: allChecked,
     disabled: selectable.length === 0,
-    'aria-label': 'Tout sélectionner',
+    'aria-label': allChecked ? 'Tout désélectionner' : 'Tout sélectionner',
     title: allChecked ? 'Tout désélectionner' : 'Tout sélectionner',
-    onchange: e => {
-      if (e.target.checked) for (const c of selectable) C.selected.add(cSelKey(c));
-      else for (const c of selectable) C.selected.delete(cSelKey(c));
+    onclick: e => {
+      e.stopPropagation();
+      if (allChecked) for (const c of selectable) C.selected.delete(cSelKey(c));
+      else for (const c of selectable) C.selected.add(cSelKey(c));
       updateContainers();
     },
   });

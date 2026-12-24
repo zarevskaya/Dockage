@@ -316,11 +316,14 @@ html[data-mode=light] .ver-badge{background:rgba(0,0,0,.04)}
 .ccard footer{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:10px;border-top:1px solid var(--line);font-size:12px}
 
 /* Barre d'actions groupées (sélection multiple du tableau) */
+#bulkbar{position:sticky;top:8px;z-index:5}
 #bulkbar:empty{display:none}
 .bulkbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 14px;margin-bottom:12px;border-radius:var(--r2);
-  border-color:rgba(var(--v-rgb),.38);background:linear-gradient(90deg,rgba(var(--v-rgb),.12),rgba(var(--c-rgb),.06)),rgba(var(--panel-rgb),.88);
-  box-shadow:0 12px 32px -16px rgba(var(--v-rgb),.45);animation:rise .2s var(--ease)}
+  border-color:rgba(var(--v-rgb),.38);background:linear-gradient(90deg,rgba(var(--v-rgb),.12),rgba(var(--c-rgb),.06)),rgba(var(--panel-rgb),.94);
+  backdrop-filter:blur(12px);box-shadow:0 12px 32px -16px rgba(var(--v-rgb),.45);animation:rise .2s var(--ease)}
+.bulkbar.noanim{animation:none}
 .bulk-left{display:flex;align-items:center;gap:10px}
+.bulk-right{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .bulk-count{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:99px;font-size:12.5px;font-weight:650;
   background:rgba(var(--v-rgb),.18);color:var(--v-text);border:1px solid rgba(var(--v-rgb),.35)}
 .bulk-count .i{width:14px;height:14px;color:var(--v)}
