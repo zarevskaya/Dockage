@@ -40,11 +40,7 @@ function checkPassphrase(passphrase) {
 }
 
 function deriveKey(passphrase, salt, params = KDF) {
-  return new Promise((resolve, reject) => {
-    crypto.scrypt(passphrase, salt, 32, { N: params.N, r: params.r, p: params.p, maxmem: 64 * 1024 * 1024 }, (e, k) => {
-      if (e) reject(e); else resolve(k);
-    });
-  });
+  return require('./auth').scrypt(passphrase, salt, true, params);
 }
 
 function gunzipLimited(buf, max = MAX_PLAIN_BYTES) {

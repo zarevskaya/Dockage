@@ -59,35 +59,45 @@ sessions.onEnd(sid => pendingTotp.delete(sid));   // session fermée : l'activat
 module.exports = Object.assign(router => {
   router.get('/api/status', ({ req, send }) => send(200, { setup: auth.setup.pending(), loggedIn: sessions.authed(req), user: sessions.authed(req) ? db.admin?.user : undefined }), { public: true });
 
-  router.post('/api/setup', async ({ req, send, body, ip, limited, failed }) => {
+  let setupInProgress = false;
+  router.post('/api/setup', async ctx => {
+    const { req, send, body, ip } = ctx;
     if (!auth.setup.pending()) return send(409, { error: 'L’installation est déjà terminée' });
-    if (limited()) return send(429, TOO_MANY);
+    if (setupInProgress) return send(409, { error: 'Installation déjà en cours' });
+    const { attempt, failed, succeeded } = limits(req, ctx);
+    if (!attempt()) return send(429, TOO_MANY);
     if (!auth.setup.check(body.code)) {
       failed(); audit(req, 'code d’installation refusé', '', 'err');
       return send(401, { error: 'Code d’installation incorrect. Il est affiché dans les journaux du conteneur (docker logs dockage).' });
     }
     const user = String(body.username || '').trim();
-    if (!RULES.username.test(user)) return send(400, { error: RULES.usernameHelp });
-    if (!validPassword(body.password)) return send(400, { error: `Mot de passe : ${RULES.passwordMin} caractères minimum` });
-    const hasBackup = !!(body.backup && typeof body.backup === 'object' && body.backup.bundle);
-    if (hasBackup) {
-      try { await portable.inspectBundle(body.backup.bundle, body.backup.passphrase); }
-      catch (e) { return send(e.status || 400, { error: e.message }); }
+    if (!RULES.username.test(user)) { succeeded(); return send(400, { error: RULES.usernameHelp }); }
+    if (!validPassword(body.password)) { succeeded(); return send(400, { error: `Mot de passe : ${RULES.passwordMin} caractères minimum` }); }
+    setupInProgress = true;
+    try {
+      const hasBackup = !!(body.backup && typeof body.backup === 'object' && body.backup.bundle);
+      if (hasBackup) {
+        try { await portable.inspectBundle(body.backup.bundle, body.backup.passphrase); }
+        catch (e) { failed(); return send(e.busy ? 503 : (e.status || 400), { error: e.message }); }
+      }
+      db.admin = { user, ...await auth.hashPassword(body.password) };
+      auth.setup.done(); save();
+      let restoreResult = null;
+      if (hasBackup) {
+        restoreResult = await portable.applyBundle(body.backup.bundle, body.backup.passphrase, body.backup.select || {});
+        audit(req, 'compte créé et sauvegarde restaurée', `${user} · ${restoreResult.restored.join(', ')}`, 'ok');
+      } else {
+        audit(req, 'compte créé', user, 'ok');
+      }
+      succeeded();
+      const device = devices.remember(req, ip); save();
+      return send(200, restoreResult ? { restored: restoreResult.restored, warnings: restoreResult.warnings } : {}, {
+        'Set-Cookie': [sessions.start(req, ip, device.key), device.cookie, sessions.staleCookie(req)].filter(Boolean),
+      });
+    } finally {
+      setupInProgress = false;
     }
-    db.admin = { user, ...await auth.hashPassword(body.password) };
-    auth.setup.done(); save();
-    let restoreResult = null;
-    if (hasBackup) {
-      restoreResult = await portable.applyBundle(body.backup.bundle, body.backup.passphrase, body.backup.select || {});
-      audit(req, 'compte créé et sauvegarde restaurée', `${user} · ${restoreResult.restored.join(', ')}`, 'ok');
-    } else {
-      audit(req, 'compte créé', user, 'ok');
-    }
-    const device = devices.remember(req, ip); save();
-    return send(200, restoreResult ? { restored: restoreResult.restored, warnings: restoreResult.warnings } : {}, {
-      'Set-Cookie': [sessions.start(req, ip, device.key), device.cookie, sessions.staleCookie(req)].filter(Boolean),
-    });
-  }, { public: true });
+  }, { public: true, maxBody: 96 * 1024 });
 
   router.post('/api/login', async ctx => {
     const { req, send, body, ip } = ctx;

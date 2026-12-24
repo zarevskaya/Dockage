@@ -563,11 +563,29 @@ function createStackManager({
       };
       feed(child.stdout, false);
       feed(child.stderr, true);
-      child.on('error', e => reject(new Error(`Impossible de lancer docker-compose : ${e.message}`)));
-      child.on('close', code => {
+      let settled = false;
+      let killTimer = null;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        try { child.kill('SIGTERM'); } catch {}
+        killTimer = setTimeout(() => { try { child.kill('SIGKILL'); } catch {} }, 5000);
+        killTimer.unref?.();
+        reject(new Error('docker-compose a dépassé le délai maximal (10 min)'));
+      }, 600000);
+      timer.unref?.();
+      const finish = fn => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (killTimer) clearTimeout(killTimer);
+        fn();
+      };
+      child.on('error', e => finish(() => reject(new Error(`Impossible de lancer docker-compose : ${e.message}`))));
+      child.on('close', code => finish(() => {
         if (code === 0) resolve({ code: 0 });
         else reject(new Error(`docker-compose s’est terminé avec le code ${code}`));
-      });
+      }));
     });
   }
 
@@ -577,10 +595,19 @@ function createStackManager({
     if (!PROJECT_RE.test(String(project || ''))) throw Object.assign(new Error('Nom de stack invalide'), { status: 400 });
     if (busyStacks.has(project)) throw Object.assign(new Error(`Une opération est déjà en cours sur « ${project} »`), { status: 409 });
 
-    const { stacks, allowedRoots } = await discover();
-    const s = stacks.find(x => x.project === project);
-    if (!s) throw Object.assign(new Error(`Stack « ${project} » introuvable`), { status: 404 });
-    if (s.self) throw Object.assign(new Error('Action interdite sur la stack de Dockage ou de l’agent.'), { status: 403 });
+    // Verrouillage synchrone avant tout await pour éliminer la fenêtre TOCTOU
+    busyStacks.add(project);
+    let s, allowedRoots;
+    try {
+      const found = await discover();
+      allowedRoots = found.allowedRoots;
+      s = found.stacks.find(x => x.project === project);
+      if (!s) throw Object.assign(new Error(`Stack « ${project} » introuvable`), { status: 404 });
+      if (s.self) throw Object.assign(new Error('Action interdite sur la stack de Dockage ou de l’agent.'), { status: 403 });
+    } catch (e) {
+      busyStacks.delete(project);
+      throw e;
+    }
 
     const job = {
       id: crypto.randomUUID(),
@@ -594,7 +621,6 @@ function createStackManager({
     };
     jobs.unshift(job);
     if (jobs.length > 30) jobs.pop();
-    busyStacks.add(project);
 
     const pushLine = (text, stream = 1) => {
       job.lines.push({ t: Date.now(), s: stream, l: String(text).slice(0, 1000) });
@@ -689,7 +715,12 @@ function createStackManager({
       try {
         const info = await docker.inspect(c.id);
         const up = await docker.logStream(c.id, { tail, follow: true });
-        if (closed || up.statusCode >= 400) {
+        if (closed) {
+          up.destroy();
+          remaining--;
+          return;
+        }
+        if (up.statusCode >= 400) {
           up.resume?.();
           remaining--;
           if (remaining <= 0 && !closed) { closed = true; onEnd?.(); }
@@ -702,7 +733,10 @@ function createStackManager({
           onLine({ t: m?.[1] || null, s: stream, svc: label, l: m ? m[2] : line });
         });
         up.on('data', chunk => d.push(chunk));
+        let streamDone = false;
         const done = () => {
+          if (streamDone) return;
+          streamDone = true;
           d.end();
           remaining--;
           if (remaining <= 0 && !closed) { closed = true; onEnd?.(); }

@@ -158,6 +158,7 @@ function openCommandPalette() {
   document.addEventListener('keydown', onKey);
   document.body.append(wrap);
   paint();
+  wrap._close = close;
   inp.focus();
 }
 
@@ -166,7 +167,8 @@ if (typeof document !== 'undefined' && document.addEventListener) {
     if ((e.ctrlKey || e.metaKey) && String(e.key || '').toLowerCase() === 'k') {
       if (typeof UI !== 'undefined' && UI.screen === 'login') return;
       e.preventDefault();
-      if ($('#cmdk')) $('#cmdk').remove();
+      const existing = $('#cmdk');
+      if (existing) (existing._close ? existing._close() : existing.remove());
       else openCommandPalette();
     }
   });

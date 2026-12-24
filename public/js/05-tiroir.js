@@ -357,7 +357,9 @@ async function openDrawer(id, tab = 'apercu', nodeId = null) {
       ro = null;
     };
 
+    let connSeq = 0;
     const connect = async () => {
+      const seq = ++connSeq;
       teardown();
       statusEl.textContent = 'Connexion…';
       try {
@@ -366,7 +368,7 @@ async function openDrawer(id, tab = 'apercu', nodeId = null) {
           loadScriptOnce('/vendor/xterm.js'),
           loadScriptOnce('/vendor/xterm-fit.js'),
         ]);
-        if (disposed || !host.isConnected) return;
+        if (disposed || seq !== connSeq || !host.isConnected) return;
         if (!term) {
           term = new window.Terminal({
             cursorBlink: true,
@@ -382,7 +384,7 @@ async function openDrawer(id, tab = 'apercu', nodeId = null) {
         }
         fitAddon.fit();
         const ticketRes = await api('POST', `/api/containers/${encodeURIComponent(id)}/exec/ticket`, { shell }, { node: targetNode });
-        if (disposed || !host.isConnected) return;
+        if (disposed || seq !== connSeq || !host.isConnected) return;
         const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
         ws = new WebSocket(`${proto}//${location.host}/api/exec/ws?ticket=${encodeURIComponent(ticketRes.ticket)}&cols=${term.cols}&rows=${term.rows}`);
         ws.onmessage = ev => {

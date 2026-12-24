@@ -130,7 +130,7 @@ function updateDashboard() {
       h('a.dash-link', { href: '#/conteneurs' }, 'Tous les conteneurs →')),
     enriched.length
       ? h('div.dash-top-list', enriched.map(({ c, cpu, mem }) =>
-        h('button.dash-top-row', { type: 'button', onclick: () => openDrawer(c) },
+        h('button.dash-top-row', { type: 'button', onclick: () => openDrawer(c.id, 'apercu', c.nodeId || (S.node === 'all' ? 'local' : S.node)) },
           h('span.dot.running'),
           h('span.dash-top-name', c.name, isAll && c.nodeName ? h('span.chip.srvtag', c.nodeName) : null),
           h('span.dash-top-vals.mono',

@@ -32,7 +32,7 @@ async function handleUpgrade(req, socket, head) {
   if (!sessions.authed(req)) return rejectUpgrade(socket, 401, 'Unauthorized');
 
   const ticket = execMod.consumeTicket(u.searchParams.get('ticket') || '');
-  if (!ticket || (ticket.sid && ticket.sid !== sid)) {
+  if (!ticket || !ticket.sid || ticket.sid !== sid || (ticket.ip && ticket.ip !== clientIp(req))) {
     return rejectUpgrade(socket, 403, 'Invalid or expired exec ticket');
   }
 

@@ -19,7 +19,7 @@ const clientIp = req => {
 const hostOf = req => String(req.headers.host || '').toLowerCase();
 const onDomain = req => !!DOMAIN && (hostOf(req) === DOMAIN || hostOf(req) === DOMAIN + ':443');
 const isHttps = req => onDomain(req) || !!req.socket?.encrypted
-  || (fromProxy(req) && String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https');
+  || (fromProxy(req) && String(req.headers['x-forwarded-proto'] || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean).at(-1) === 'https');
 
 /* Avec DOMAIN, seul ce nom est servi. Sans DOMAIN : adresses IP, localhost, noms locaux et ALLOWED_HOSTS seulement.
    Un site piégé qui fait pointer son propre nom vers l'IP du NAS (« DNS rebinding ») est donc refusé : ses pages

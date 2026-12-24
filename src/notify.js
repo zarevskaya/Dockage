@@ -289,7 +289,10 @@ async function sendNtfy({ title, message, priority = 5 }, override = null) {
   try {
     const prio = priority >= 7 ? '4' : priority <= 3 ? '2' : '3';
     const headers = { 'Content-Type': 'text/plain; charset=utf-8', 'User-Agent': 'Dockage', Title: `Dockage : ${title}`.replace(/[\r\n]/g, ' '), Priority: prio };
-    if (tok) headers.Authorization = 'Bearer ' + tok;
+    if (tok) {
+      if (!validToken(tok)) return { ok: false, error: 'Jeton ntfy invalide' };
+      headers.Authorization = 'Bearer ' + tok;
+    }
     const r = await postJsonPinned(u, target.addrs, headers, String(message || ''));
     return r.status >= 200 && r.status < 300 ? { ok: true } : { ok: false, error: `ntfy a répondu ${r.status}` };
   } catch (e) { return { ok: false, error: `ntfy injoignable (${e.message})` }; }
@@ -314,8 +317,9 @@ async function sendDiscord({ title, message }, override = null) {
 async function sendTelegram({ title, message }, override = null) {
   const cur = telegramCfg();
   const chatId = override?.chatId ? String(override.chatId).trim() : cur.chatId;
-  const tok = override?.token ? override.token : telegramToken();
+  const tok = override?.token ? String(override.token).trim() : (chatId === cur.chatId ? telegramToken() : '');
   if (!chatId || !tok) return { ok: false, error: 'Telegram n’est pas configuré' };
+  if (!/^-?\d{4,20}$/.test(chatId) || !validToken(tok)) return { ok: false, error: 'Paramètres Telegram invalides' };
   const u = new URL(`https://api.telegram.org/bot${encodeURIComponent(tok)}/sendMessage`);
   const target = await resolveTarget(u.hostname);
   if (target.error) return { ok: false, error: `Telegram : ${target.error}` };
@@ -337,7 +341,10 @@ async function sendWebhook({ title, message, priority = 5 }, override = null) {
   if (target.error) return { ok: false, error: `Webhook : ${target.error}` };
   try {
     const headers = { 'Content-Type': 'application/json', 'User-Agent': 'Dockage' };
-    if (tok) headers.Authorization = 'Bearer ' + tok;
+    if (tok) {
+      if (!validToken(tok)) return { ok: false, error: 'Jeton Webhook invalide' };
+      headers.Authorization = 'Bearer ' + tok;
+    }
     const r = await postJsonPinned(u, target.addrs, headers,
       JSON.stringify({ app: 'Dockage', title, message, priority, timestamp: new Date().toISOString() }));
     return r.status >= 200 && r.status < 300 ? { ok: true } : { ok: false, error: `Webhook a répondu ${r.status}` };
@@ -355,7 +362,8 @@ const CHANNELS = [
 
 // Message d'essai sur un canal, avec les réglages saisis (ou ceux enregistrés).
 const sendTest = (channel, override = null) => {
-  const ch = CHANNELS.find(c => c.id === channel) || CHANNELS[1];
+  const ch = CHANNELS.find(c => c.id === channel);
+  if (!ch) return Promise.resolve({ ok: false, error: 'Canal de notification inconnu' });
   return ch.send({ title: 'Essai', message: 'Ceci est une alerte d’essai de Dockage. Si vous la lisez, tout fonctionne.' }, override);
 };
 

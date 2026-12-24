@@ -277,9 +277,12 @@ module.exports = router => {
     try { ok = await auth.checkAdmin(db.admin.user, body.password); }
     catch (e) { succeeded(); if (!e.busy) throw e; return send(503, { error: e.message }); }
     if (!ok) { failed(); return send(403, { error: 'Mot de passe de Dockage incorrect' }); }
-    if (db.admin.totp && !auth.checkSecondFactor(body.code)) {
-      failed(); save();
-      return send(403, { error: 'Code de double authentification incorrect' });
+    if (db.admin.totp) {
+      if (!auth.checkSecondFactor(body.code)) {
+        failed();
+        return send(403, { error: 'Code de double authentification incorrect' });
+      }
+      save();
     }
     succeeded();
 
@@ -323,9 +326,12 @@ module.exports = router => {
     try { ok = await auth.checkAdmin(db.admin.user, body.password); }
     catch (e) { succeeded(); if (!e.busy) throw e; return send(503, { error: e.message }); }
     if (!ok) { failed(); return send(403, { error: 'Mot de passe de Dockage incorrect' }); }
-    if (db.admin.totp && !auth.checkSecondFactor(body.code)) {
-      failed(); save();
-      return send(403, { error: 'Code de double authentification incorrect' });
+    if (db.admin.totp) {
+      if (!auth.checkSecondFactor(body.code)) {
+        failed();
+        return send(403, { error: 'Code de double authentification incorrect' });
+      }
+      save();
     }
     succeeded();
     try {

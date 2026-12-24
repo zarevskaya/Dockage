@@ -328,7 +328,7 @@ function containerActions(c) {
     const b = e.currentTarget;
     if (action === 'stop' && !await confirmBox({ title: `Arrêter ${c.name} ?`, text: 'Le service qu’il rend sera interrompu jusqu’à son redémarrage.', ok: 'Arrêter', danger: true })) return;
     b.classList.add('busy');
-    try { await api('POST', `/api/containers/${encodeURIComponent(c.id)}/${action}`, {}, { node: cNode }); toast(`${c.name} : ${{ start: 'démarré', stop: 'arrêté', restart: 'redémarré' }[action]}`, 'ok'); await refreshOverview(); }
+    try { await api('POST', `/api/containers/${encodeURIComponent(c.id)}/${action}`, {}, { node: cNode }); toast(`${c.name} : ${{ start: 'démarré', stop: 'arrêté', restart: 'redémarré', unpause: 'repris' }[action] || action}`, 'ok'); await refreshOverview(); }
     catch (x) { toast(x.message, 'err'); }
     finally { b.classList.remove('busy'); }
   } }, icon(ic));
@@ -336,7 +336,7 @@ function containerActions(c) {
     !ro && c.check?.state === 'update' && !c.self ? h('button.ib.go', { title: 'Mettre à jour', 'aria-label': 'Mettre à jour', onclick: e => { e.stopPropagation(); askUpdate(c.name, null, cNode); } }, icon('up')) : null,
     !ro && c.check?.state === 'update' && c.self && cNode === 'local' ? h('button.ib.go', { title: 'Mettre à jour Dockage', 'aria-label': 'Mettre à jour Dockage', onclick: e => { e.stopPropagation(); openSelfUpdateModal(); } }, icon('up')) : null,
     running ? act('restart', 'Redémarrer', 'restart') : null,
-    running ? (c.self ? null : act('stop', 'Arrêter', 'stop', '.halt')) : (c.state === 'paused' ? act('unpause', 'Reprendre', 'play', '.go') : act('play', 'Démarrer', 'start', '.go')),
+    running ? (c.self ? null : act('stop', 'Arrêter', 'stop', '.halt')) : (c.state === 'paused' ? act('play', 'Reprendre', 'unpause', '.go') : act('play', 'Démarrer', 'start', '.go')),
     h('button.ib', { title: 'Journaux', 'aria-label': 'Journaux', onclick: e => { e.stopPropagation(); openDrawer(c.id, 'logs', cNode); } }, icon('logs')),
     h('button.ib.morebtn', { title: 'Plus d’actions', 'aria-label': 'Plus d’actions', onclick: e => { e.stopPropagation(); openContainerMoreMenu(e.currentTarget, c, cNode); } }, icon('dots')),
   ];

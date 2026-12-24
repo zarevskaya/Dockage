@@ -17,10 +17,13 @@ async function confirmAdmin(ctx) {
   try { ok = await auth.checkAdmin(db.admin.user, body.password); }
   catch (e) { succeeded(); if (!e.busy) throw e; send(503, { error: e.message }); return false; }
   if (!ok) { failed(); send(403, { error: 'Mot de passe de Dockage incorrect' }); return false; }
-  if (db.admin.totp && !auth.checkSecondFactor(body.code)) {
-    failed(); save();
-    send(403, { error: 'Code de double authentification incorrect' });
-    return false;
+  if (db.admin.totp) {
+    if (!auth.checkSecondFactor(body.code)) {
+      failed();
+      send(403, { error: 'Code de double authentification incorrect' });
+      return false;
+    }
+    save();
   }
   succeeded();
   return true;
@@ -47,9 +50,9 @@ module.exports = router => {
       ctx.send(200, { summary });
     } catch (e) {
       failed();
-      ctx.send(e.status || 400, { error: e.message });
+      ctx.send(e.busy ? 503 : (e.status || 400), { error: e.message });
     }
-  });
+  }, { maxBody: 96 * 1024 });
 
   router.post('/api/backups/import', async ctx => {
     if (!await confirmAdmin(ctx)) return;
@@ -58,24 +61,27 @@ module.exports = router => {
       audit(ctx.req, 'sauvegarde chiffrée restaurée', res.restored.join(', ') || 'aucune section', 'ok');
       ctx.send(200, res);
     } catch (e) {
-      ctx.send(e.status || 400, { error: e.message });
+      ctx.send(e.busy ? 503 : (e.status || 400), { error: e.message });
     }
-  });
+  }, { maxBody: 96 * 1024 });
 
   // Aperçu d'une archive chiffrée dès l'écran de première installation (code d'installation obligatoire).
-  router.post('/api/setup/backup-preview', async ({ req, send, body, limited, failed }) => {
+  router.post('/api/setup/backup-preview', async ctx => {
+    const { req, send, body } = ctx;
     if (!auth.setup.pending()) return send(409, { error: 'L’installation est déjà terminée' });
-    if (limited()) return send(429, TOO_MANY);
+    const { attempt, failed, succeeded } = limits(req, ctx);
+    if (!attempt()) return send(429, TOO_MANY);
     if (!auth.setup.check(body.code)) {
       failed(); audit(req, 'code d’installation refusé', '', 'err');
       return send(401, { error: 'Code d’installation incorrect. Il est affiché dans les journaux du conteneur (docker logs dockage).' });
     }
     try {
       const { summary } = await portable.inspectBundle(body.bundle, body.passphrase);
+      succeeded();
       send(200, { summary });
     } catch (e) {
       failed();
-      send(e.status || 400, { error: e.message });
+      send(e.busy ? 503 : (e.status || 400), { error: e.message });
     }
-  }, { public: true });
+  }, { public: true, maxBody: 96 * 1024 });
 };

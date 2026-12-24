@@ -80,9 +80,13 @@ async function runSelfUpdate({
     log(`Échec (${e.message}) — retour à l’ancien conteneur…`);
     if (newId) await docker.remove(newId, true).catch(() => {});
     else await docker.remove(name, true).catch(() => {});
-    await docker.rename(info.Id, name);
-    if (wasRunning) await docker.start(info.Id);
-    e.rolledBack = true;
+    try {
+      await docker.rename(info.Id, name);
+      if (wasRunning) await docker.start(info.Id);
+      e.rolledBack = true;
+    } catch (e2) {
+      e.message += ` — retour en arrière incomplet (${e2.message}) : l’ancien conteneur s’appelle « ${backup} »`;
+    }
     throw e;
   }
 

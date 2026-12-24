@@ -9,7 +9,10 @@ function createRouter() {
       if (r.method !== method) continue;
       if (typeof r.pattern === 'string') { if (r.pattern === path) return { route: r, params: [] }; continue; }
       const m = r.pattern.exec(path);
-      if (m) return { route: r, params: m.slice(1).map(decodeURIComponent) };
+      if (m) {
+        try { return { route: r, params: m.slice(1).map(decodeURIComponent) }; }
+        catch { throw Object.assign(new Error('Chemin URL invalide'), { status: 400 }); }
+      }
     }
     return null;
   }

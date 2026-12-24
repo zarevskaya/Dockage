@@ -112,7 +112,10 @@ server.keepAliveTimeout = 5000;
 server.maxConnections = 512;
 server.on('upgrade', (req, socket, head) => {
   const path = String(req.url || '').split('?')[0];
-  if (path === '/api/exec/ws') return void execWs.handleUpgrade(req, socket, head);
+  if (path === '/api/exec/ws') {
+    execWs.handleUpgrade(req, socket, head).catch(() => { try { socket.destroy(); } catch {} });
+    return;
+  }
   agents.handleUpgrade(req, socket, head);
 });
 

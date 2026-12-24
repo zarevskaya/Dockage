@@ -74,15 +74,20 @@ function renderStacks(sub) {
 }
 
 let LAST_STACKS = { dirs: [], stacks: [] };
+let stacksLoadSeq = 0;
 
 async function loadStacksList() {
   const box = $('#stacks-list');
   if (!box) return;
+  const seq = ++stacksLoadSeq;
+  const targetNode = S.node;
   try {
     const data = await api('GET', '/api/stacks');
+    if (seq !== stacksLoadSeq || targetNode !== S.node || !box.isConnected) return;
     LAST_STACKS = data || { dirs: [], stacks: [] };
     paintStacksList();
   } catch (e) {
+    if (seq !== stacksLoadSeq || targetNode !== S.node || !box.isConnected) return;
     const notice = $('#stacks-notice');
     const isOldAgent = S.node !== 'local' && S.node !== 'all' && /non autorisée|stacks\.list/i.test(e.message || '');
     if (notice && isOldAgent) {
@@ -763,7 +768,10 @@ function renderStackLogsTab(container, project, nodeId) {
       if (follow) out.scrollTop = out.scrollHeight;
     };
     es.addEventListener('end', () => { out.append(h('div.note', '— fin des journaux —')); es.close(); });
-    es.onerror = () => { es.close(); };
+    es.onerror = () => {
+      es.close();
+      out.append(h('div.note', '— connexion aux journaux interrompue — ', h('a', { href: '#', onclick: e => { e.preventDefault(); open(); } }, 'Recharger')));
+    };
   };
   open();
   return () => es?.close();

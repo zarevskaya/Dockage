@@ -60,7 +60,7 @@ module.exports = router => {
       const results = [];
       let totalExposed = 0;
       for (const s of listed.stacks || []) {
-        if (!s.dir || !s.composeFile) continue;
+        if (s.self || !s.dir || !s.composeFile) continue;
         try {
           const realDir = stacksMod.assertSafeDir(s.dir, dirs);
           const composePath = stacksMod.assertSafeFile(realDir, s.composeFile, dirs);
@@ -90,12 +90,15 @@ module.exports = router => {
     try {
       const dirs = settings.getStacksDirs();
       const s = await localStacks.get(clean);
+      if (s.self) return send(403, { error: 'Action interdite sur la stack de Dockage ou de l’agent.' });
       if (!s.dir || !s.composeFile) return send(400, { error: 'Dossier Compose introuvable pour cette stack' });
       const realDir = stacksMod.assertSafeDir(s.dir, dirs);
       const composePath = stacksMod.assertSafeFile(realDir, s.composeFile, dirs);
       const composeText = fs.readFileSync(composePath, 'utf8');
-      const envPath = path.join(realDir, '.env');
-      const envText = fs.existsSync(envPath) ? fs.readFileSync(envPath, 'utf8') : '';
+      const envCandidate = path.join(realDir, '.env');
+      const envText = fs.existsSync(envCandidate)
+        ? fs.readFileSync(stacksMod.assertSafeFile(realDir, '.env', dirs), 'utf8')
+        : '';
       const mode = body.mode === 'docker_secret' ? 'docker_secret' : 'env';
       const mig = stackSecrets.buildMigration(composeText, envText, body.ids, mode);
       send(200, {
@@ -118,9 +121,11 @@ module.exports = router => {
     try {
       const dirs = settings.getStacksDirs();
       const s = await localStacks.get(clean);
+      if (s.self) return send(403, { error: 'Action interdite sur la stack de Dockage ou de l’agent.' });
       if (!s.dir || !s.composeFile) return send(400, { error: 'Dossier Compose introuvable pour cette stack' });
       const realDir = stacksMod.assertSafeDir(s.dir, dirs);
       stacksMod.assertSafeFile(realDir, s.composeFile, dirs, { forWrite: true });
+      if (fs.existsSync(path.join(realDir, '.env'))) stacksMod.assertSafeFile(realDir, '.env', dirs, { forWrite: true });
       const mode = body.mode === 'docker_secret' ? 'docker_secret' : 'env';
       const res = stackSecrets.applyMigration(realDir, s.composeFile, body.ids, mode, stacksMod.findComposeBin());
       audit(req, 'secrets protégés', `${clean} (${res.migratedCount} secret(s), mode ${mode})`, 'ok');
@@ -138,9 +143,11 @@ module.exports = router => {
     try {
       const dirs = settings.getStacksDirs();
       const s = await localStacks.get(clean);
+      if (s.self) return send(403, { error: 'Action interdite sur la stack de Dockage ou de l’agent.' });
       if (!s.dir || !s.composeFile) return send(400, { error: 'Dossier Compose introuvable pour cette stack' });
       const realDir = stacksMod.assertSafeDir(s.dir, dirs);
       stacksMod.assertSafeFile(realDir, s.composeFile, dirs, { forWrite: true });
+      if (fs.existsSync(path.join(realDir, '.env'))) stacksMod.assertSafeFile(realDir, '.env', dirs, { forWrite: true });
       const res = stackSecrets.restoreBackup(realDir, s.composeFile);
       audit(req, 'sauvegarde secrets restaurée', clean, 'ok');
       send(200, res);

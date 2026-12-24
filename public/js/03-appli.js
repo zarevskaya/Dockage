@@ -72,6 +72,8 @@ function stopApp() {
   window.onhashchange = null;
   try { S.pageCleanup?.(); } catch {}
   S.pageCleanup = null;
+  S.page = null;
+  if (typeof SEC !== 'undefined' && SEC.poll) { clearTimeout(SEC.poll); SEC.poll = null; }
   closeDrawer();
   if (typeof closeUpdateModal === 'function') closeUpdateModal(true);
   if (typeof stopProgDemo === 'function') stopProgDemo();

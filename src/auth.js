@@ -18,9 +18,9 @@ function turn(mayRefuse) {
   return new Promise(ok => waiting.push(ok));
 }
 function release() { const next = waiting.shift(); if (next) next(); else active--; }
-async function scrypt(pw, salt, mayRefuse = true) {
+async function scrypt(pw, salt, mayRefuse = true, kdf = KDF) {
   await turn(mayRefuse);
-  try { return await new Promise((ok, ko) => crypto.scrypt(pw, salt, 32, { ...KDF, maxmem: 64 * 1024 * 1024 }, (e, k) => e ? ko(e) : ok(k))); }
+  try { return await new Promise((ok, ko) => crypto.scrypt(pw, salt, 32, { N: kdf.N, r: kdf.r, p: kdf.p, maxmem: 64 * 1024 * 1024 }, (e, k) => e ? ko(e) : ok(k))); }
   finally { release(); }
 }
 async function hashPassword(pw) {
@@ -119,4 +119,4 @@ function checkSecondFactor(code) {
   return null;
 }
 
-module.exports = { hashPassword, checkAdmin, setup, totpStep, newTotpSecret, saveTotpSecret, issueRecoveryCodes, checkSecondFactor };
+module.exports = { scrypt, hashPassword, checkAdmin, setup, totpStep, newTotpSecret, saveTotpSecret, issueRecoveryCodes, checkSecondFactor };

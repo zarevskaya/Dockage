@@ -22,34 +22,6 @@ function renderSettings(sub) {
   cat.render(body);
 }
 
-function settingsAccount(body) {
-  const err = h('p.error');
-  const cur = h('input.input', { type: 'password', autocomplete: 'current-password' });
-  const pw = h('input.input', { type: 'password', autocomplete: 'new-password', placeholder: `${RULES.passwordMin} caractères minimum` });
-  const pw2 = h('input.input', { type: 'password', autocomplete: 'new-password' });
-  const code = h('input.input.code', { autocomplete: 'one-time-code', inputmode: 'numeric', placeholder: 'code ou code de secours', maxlength: 24 });
-  const codeField = h('div.field', h('label', 'Code de double authentification'), code);
-  codeField.hidden = true;
-  const save = h('button.btn.primary', { type: 'submit' }, 'Changer le mot de passe');
-  const form = h('form', { onsubmit: async e => {
-    e.preventDefault(); err.textContent = '';
-    if (pw.value !== pw2.value) { err.textContent = 'Les deux mots de passe sont différents'; return; }
-    await busy(save, async () => {
-      try {
-        await api('POST', '/api/password', { current: cur.value, password: pw.value, ...(!codeField.hidden && { code: code.value }) });
-        form.reset(); toast('Mot de passe changé. Les autres appareils sont déconnectés.', 'ok');
-      } catch (x) { err.textContent = x.message; }
-    });
-  } },
-    h('div.field', h('label', 'Mot de passe actuel'), cur), h('div.field', h('label', 'Nouveau mot de passe'), pw), h('div.field', h('label', 'Encore une fois'), pw2), codeField, err, save);
-  body.append(
-    h('div.card.glass', h('h3', icon('lock'), 'Mot de passe'),
-      h('p', 'Pour vous connecter à Dockage. Le changer déconnecte vos autres appareils et leur fait oublier ce navigateur.'), form),
-    h('div.card.glass#cardstart'));
-  paintStartPage();
-  api('GET', '/api/2fa').then(st => { if (st?.enabled && codeField.isConnected) codeField.hidden = false; }).catch(() => {});
-}
-
 // Page d'accueil ouverte après connexion (enregistrée dans db.json : suit sur tous les appareils).
 const START_PAGE_OPTS = [
   ['tableau-de-bord', 'Tableau de bord', 'Synthèse de l’état global, ressources, alertes et activité récente.'],
@@ -63,32 +35,6 @@ const START_PAGE_OPTS = [
   ['reglages', 'Réglages', 'Compte, sécurité, alertes et horaires.'],
   ['last', 'Dernière page ouverte', 'Reprendre l’onglet qui était ouvert avant la déconnexion.'],
 ];
-function paintStartPage() {
-  const card = $('#cardstart'); if (!card) return;
-  const cur = startPage();
-  const pick = async key => {
-    const prev = S.overview?.startPage;
-    if (S.overview) S.overview.startPage = key;
-    try { localStorage.setItem('dockage.startPage', key); } catch {}
-    paintStartPage();
-    try {
-      const r = await api('PUT', '/api/prefs', { startPage: key });
-      if (S.overview) S.overview.startPage = r.startPage;
-      try { localStorage.setItem('dockage.startPage', r.startPage); } catch {}
-      toast('Page d’accueil enregistrée', 'ok');
-    } catch (e) {
-      if (S.overview) S.overview.startPage = prev;
-      paintStartPage();
-      toast(e.message, 'err');
-    }
-  };
-  fill(card,
-    h('h3', icon('box'), 'À la connexion'),
-    h('p.muted', { style: 'font-size:13px' }, 'Onglet ouvert automatiquement quand vous vous connectez à Dockage. Le choix est sauvegardé et vous suit sur tous vos appareils.'),
-    h('div.animopts', START_PAGE_OPTS.map(([key, name, text]) =>
-      h('button.bgopt' + (cur === key ? '.on' : ''), { type: 'button', 'aria-pressed': String(cur === key), onclick: () => pick(key) },
-        h('b', name), h('span', text)))));
-}
 
 function settingsSecurity(body) {
   if (S.overview?.proxy) body.append(proxyWarnBox(S.overview.proxy));

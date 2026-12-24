@@ -417,17 +417,17 @@ function createJobQueue({ runUpdate, onOk, onErr, onFinish, keep = 50, maxSteps 
         job.progress = 100;
         job.phase = r.changed ? 'Mis à jour' : 'Déjà à jour';
         job.result = r.changed ? 'mis à jour' : 'déjà à jour';
-        onOk?.(job, r, { ip });
+        try { onOk?.(job, r, { ip }); } catch {}
       } catch (e) {
         job.state = 'err';
         job.phase = 'Échec';
         job.error = e.message;
         job.logs = e.logs;
         job.rolledBack = !!e.rolledBack;
-        onErr?.(job, e, { ip });
+        try { onErr?.(job, e, { ip }); } catch {}
       }
       job.end = Date.now();
-      onFinish?.(job, jobs);
+      try { onFinish?.(job, jobs); } catch {}
     };
     jobs.unshift(job);
     if (jobs.length > keep) {

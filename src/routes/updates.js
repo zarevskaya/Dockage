@@ -210,22 +210,32 @@ module.exports = router => {
   // Auto-mise à jour de Dockage lui-même via un conteneur helper éphémère (AutoRemove: true).
   // Exige le mot de passe (+ code 2FA si activée), vérifie l'étiquette org.opencontainers.image.title="dockage",
   // puis déclenche le remplacement avec rollback automatique en cas d'échec.
+  let selfUpdateInFlight = false;
   router.post('/api/self-update', async ctx => {
     const { req, send, body } = ctx;
+    if (selfUpdateInFlight) return send(409, { error: 'Une auto-mise à jour de Dockage est déjà en cours' });
     const { attempt, failed, succeeded } = limits(req, ctx);
     if (!attempt()) return send(429, { error: 'Trop d’essais, réessayez dans 15 minutes' });
     let ok;
     try { ok = await auth.checkAdmin(db.admin.user, body.password); }
     catch (e) { succeeded(); if (!e.busy) throw e; return send(503, { error: e.message }); }
     if (!ok) { failed(); return send(403, { error: 'Mot de passe de Dockage incorrect' }); }
-    if (db.admin.totp && !auth.checkSecondFactor(body.code)) {
-      failed(); save();
-      return send(403, { error: 'Code de double authentification incorrect' });
+    if (db.admin.totp) {
+      if (!auth.checkSecondFactor(body.code)) {
+        failed();
+        return send(403, { error: 'Code de double authentification incorrect' });
+      }
+      save();
     }
     succeeded();
 
+    selfUpdateInFlight = true;
     try {
-      const me = (await docker.containers()).find(c => c.Labels?.[SELF_LABEL]);
+      const listNow = await docker.containers();
+      if (listNow.some(c => c.Labels?.['dockage.self.updater'] && c.State === 'running')) {
+        return send(409, { error: 'Une auto-mise à jour de Dockage est déjà en cours' });
+      }
+      const me = listNow.find(c => c.Labels?.[SELF_LABEL]);
       if (!me) return send(409, { error: 'Conteneur Dockage introuvable (étiquette dockage.self absente)' });
       const meInfo = await docker.inspect(me.Id);
       const ref = String(meInfo.Config?.Image || '').trim();
@@ -292,6 +302,8 @@ module.exports = router => {
     } catch (e) {
       audit(req, 'auto-mise à jour de Dockage échouée', e.message, 'err');
       send(502, { error: e.message });
+    } finally {
+      selfUpdateInFlight = false;
     }
   });
 
@@ -314,6 +326,7 @@ module.exports = router => {
         || info.State?.Error
         || `Le conteneur de mise à jour a quitté avec le code ${code}`;
       if (!reportedFailedHelpers.has(helperId)) {
+        if (reportedFailedHelpers.size >= 100) reportedFailedHelpers.clear();
         reportedFailedHelpers.add(helperId);
         audit(req, 'auto-mise à jour de Dockage échouée', errLine.slice(0, 400), 'err');
       }

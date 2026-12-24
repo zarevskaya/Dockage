@@ -571,7 +571,7 @@ function createAgentRuntime(opts = {}) {
           throw Object.assign(new Error('Paramètres de transfert d’image invalides'), { status: 400 });
         }
         const input = new PassThrough();
-        const gunzip = gzip ? zlib.createGunzip() : null;
+        const gunzip = gzip ? zlib.createGunzip({ maxOutputLength: 1024 * 1024 * 1024 }) : null;
         const tarStream = gunzip ? input.pipe(gunzip) : input;
         if (gunzip) {
           input.on('error', e => gunzip.destroy(e));
@@ -630,6 +630,10 @@ function createAgentRuntime(opts = {}) {
         if (!canSelfUpdate) throw Object.assign(new Error('Auto-mise à jour désactivée'), { status: 403 });
         const transferId = String(params.transferId || '');
         const expectedSha = String(params.sha256 || '').toLowerCase();
+        if (!/^[a-f0-9]{64}$/.test(expectedSha)) {
+          abortTransfer('empreinte SHA-256 absente ou invalide');
+          throw Object.assign(new Error('Empreinte SHA-256 requise pour finaliser la mise à jour'), { status: 400 });
+        }
         const t = activeTransfer;
         if (!t || t.id !== transferId) {
           throw Object.assign(new Error('Transfert d’image introuvable ou expiré'), { status: 404 });
@@ -766,6 +770,8 @@ function createAgentRuntime(opts = {}) {
     } catch {}
   }
 
+  let lastServerActivity = Date.now();
+
   async function connectOnce() {
     if (stopped) return;
     let ws;
@@ -783,12 +789,20 @@ function createAgentRuntime(opts = {}) {
     if (stopped) { ws.close(1000, 'shutdown'); return; }
     currentWs = ws;
     let authenticated = false;
+    lastServerActivity = Date.now();
+    const authTimer = setTimeout(() => {
+      if (!authenticated && !ws.closed) ws.close(4008, 'auth timeout');
+    }, 15000);
+    authTimer.unref?.();
 
+    ws.on('pong', () => { lastServerActivity = Date.now(); });
+    ws.on('ping', () => { lastServerActivity = Date.now(); });
     ws.on('error', err => {
       if (!opts.silent) console.error(`[agent] erreur WebSocket : ${err?.message || err}`);
     });
 
     ws.on('message', async raw => {
+      lastServerActivity = Date.now();
       try {
         let msg;
         try { msg = JSON.parse(raw); } catch { return; }
@@ -889,6 +903,7 @@ function createAgentRuntime(opts = {}) {
     });
 
     ws.on('close', (code, reason) => {
+      clearTimeout(authTimer);
       if (statusTimer) { clearInterval(statusTimer); statusTimer = null; }
       for (const closeFn of openLogs.values()) closeFn();
       openLogs.clear();
@@ -907,7 +922,16 @@ function createAgentRuntime(opts = {}) {
 
   function startStatusLoop(ws) {
     if (statusTimer) clearInterval(statusTimer);
-    statusTimer = setInterval(() => void pushStatus(ws), 30 * 1000);
+    statusTimer = setInterval(() => {
+      if (ws.closed) return;
+      if (Date.now() - lastServerActivity > 90 * 1000) {
+        touchAlive(false);
+        ws.close(1001, 'hub timeout');
+        return;
+      }
+      try { ws.ping(); } catch {}
+      void pushStatus(ws);
+    }, 30 * 1000);
     statusTimer.unref();
   }
 

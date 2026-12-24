@@ -284,7 +284,18 @@ function buildMigration(composeText, existingEnvText, selectedIds, mode = 'env')
   };
 }
 
+function assertNotSymlink(p) {
+  try {
+    if (fs.lstatSync(p).isSymbolicLink()) {
+      throw Object.assign(new Error(`Lien symbolique refusé : ${path.basename(p)}`), { status: 400 });
+    }
+  } catch (e) {
+    if (e.code !== 'ENOENT') throw e;
+  }
+}
+
 function writeFileSecure(filePath, content, mode = 0o600) {
+  assertNotSymlink(filePath);
   const tmp = `${filePath}.dockage-tmp-${process.pid}-${Date.now()}`;
   fs.writeFileSync(tmp, content, { mode, encoding: 'utf8' });
   try { fs.chmodSync(tmp, mode); } catch {}
@@ -295,6 +306,7 @@ function ensureGitignore(realDir, entries) {
   const giPath = path.join(realDir, '.gitignore');
   if (!fs.existsSync(giPath)) return;
   try {
+    if (fs.lstatSync(giPath).isSymbolicLink()) return;
     const raw = fs.readFileSync(giPath, 'utf8');
     const lines = raw.split(/\r?\n/);
     let changed = false;
@@ -304,17 +316,29 @@ function ensureGitignore(realDir, entries) {
         changed = true;
       }
     }
-    if (changed) fs.writeFileSync(giPath, lines.join('\n').replace(/\n*$/, '\n'), 'utf8');
+    if (changed) {
+      let mode = 0o644;
+      try { mode = fs.statSync(giPath).mode & 0o777; } catch {}
+      writeFileSecure(giPath, lines.join('\n').replace(/\n*$/, '\n'), mode);
+    }
   } catch {}
 }
 
 function validateComposeDir(realDir, composeFile, composeCmd) {
   const args = [...(composeCmd.prefix || []), '-f', composeFile, 'config', '--quiet'];
+  const dockerSock = process.env.DOCKER_SOCKET || '/var/run/docker.sock';
   const res = spawnSync(composeCmd.bin, args, {
     cwd: realDir,
     encoding: 'utf8',
     timeout: 15000,
     shell: false,
+    env: {
+      PATH: process.env.PATH || '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+      HOME: '/tmp',
+      TMPDIR: '/tmp',
+      DOCKER_HOST: `unix://${dockerSock}`,
+      GOMEMLIMIT: '64MiB',
+    },
   });
   if (res.error) {
     // Si docker-compose n'est pas disponible dans le conteneur, on a déjà validé le YAML avec `yaml.parse`
@@ -334,6 +358,10 @@ function hasBackup(realDir) {
 function applyMigration(realDir, composeFile, selectedIds, mode, composeCmd) {
   const composePath = path.join(realDir, composeFile);
   const envPath = path.join(realDir, '.env');
+  assertNotSymlink(composePath);
+  assertNotSymlink(envPath);
+  let origComposeMode = 0o644;
+  try { origComposeMode = fs.statSync(composePath).mode & 0o777; } catch {}
   const origCompose = fs.readFileSync(composePath, 'utf8');
   const hadEnv = fs.existsSync(envPath);
   const origEnv = hadEnv ? fs.readFileSync(envPath, 'utf8') : '';
@@ -349,8 +377,11 @@ function applyMigration(realDir, composeFile, selectedIds, mode, composeCmd) {
   }
 
   const createdSecrets = [];
+  let rolledBack = false;
   const rollback = () => {
-    try { writeFileSecure(composePath, origCompose, 0o644); } catch {}
+    if (rolledBack) return;
+    rolledBack = true;
+    try { writeFileSecure(composePath, origCompose, origComposeMode); } catch {}
     if (hadEnv) {
       try { writeFileSecure(envPath, origEnv, 0o600); } catch {}
     } else {
@@ -369,6 +400,7 @@ function applyMigration(realDir, composeFile, selectedIds, mode, composeCmd) {
     // 3. Écriture ./secrets/* (dossier 0700, fichiers 0600)
     if (mig.secretFiles.length > 0) {
       const secDir = path.join(realDir, 'secrets');
+      assertNotSymlink(secDir);
       fs.mkdirSync(secDir, { recursive: true, mode: 0o700 });
       try { fs.chmodSync(secDir, 0o700); } catch {}
       for (const sf of mig.secretFiles) {
@@ -378,9 +410,7 @@ function applyMigration(realDir, composeFile, selectedIds, mode, composeCmd) {
       }
     }
     // 4. Écriture du nouveau docker-compose.yml (préserve les permissions existantes)
-    let composeMode = 0o644;
-    try { composeMode = fs.statSync(composePath).mode & 0o777; } catch {}
-    writeFileSecure(composePath, mig.nextCompose, composeMode);
+    writeFileSecure(composePath, mig.nextCompose, origComposeMode);
 
     // 5. Validation automatique par `docker compose config --quiet`
     if (composeCmd) {

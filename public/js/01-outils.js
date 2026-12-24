@@ -69,7 +69,7 @@ function loadCssOnce(href) {
     l.rel = 'stylesheet';
     l.href = href;
     l.onload = () => resolve();
-    l.onerror = () => resolve();
+    l.onerror = () => { VENDOR_LOADED.delete(href); resolve(); };
     document.head.append(l);
   });
   VENDOR_LOADED.set(href, p);

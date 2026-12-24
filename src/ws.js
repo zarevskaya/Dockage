@@ -253,13 +253,18 @@ function acceptUpgrade(req, socket, head, opts = {}) {
     return null;
   }
   const accept = computeAccept(key);
-  socket.write(
-    'HTTP/1.1 101 Switching Protocols\r\n' +
-    'Upgrade: websocket\r\n' +
-    'Connection: Upgrade\r\n' +
-    `Sec-WebSocket-Accept: ${accept}\r\n\r\n`,
-  );
   const conn = new WsConn(socket, { isClient: false, maxPayload: opts.maxPayload });
+  try {
+    socket.write(
+      'HTTP/1.1 101 Switching Protocols\r\n' +
+      'Upgrade: websocket\r\n' +
+      'Connection: Upgrade\r\n' +
+      `Sec-WebSocket-Accept: ${accept}\r\n\r\n`,
+    );
+  } catch {
+    try { socket.destroy(); } catch {}
+    return null;
+  }
   conn.feed(head);
   return conn;
 }
@@ -291,6 +296,7 @@ function connectWs(urlStr, { pinSha256 = '', allowInsecure = false, headers = {}
       port: u.port || (isTls ? 443 : 80),
       path: (u.pathname || '/') + (u.search || ''),
       method: 'GET',
+      agent: false,
       headers: {
         'User-Agent': 'dockage-agent/0.1.0',
         ...headers,
@@ -301,63 +307,82 @@ function connectWs(urlStr, { pinSha256 = '', allowInsecure = false, headers = {}
         'Sec-WebSocket-Key': key,
       },
     };
-    if (isTls && pin) {
-      reqOpts.rejectUnauthorized = false;
-      reqOpts.createConnection = () => {
-        const sock = tls.connect({
-          host: u.hostname,
-          port: Number(u.port) || 443,
-          servername: net.isIP(u.hostname) ? undefined : u.hostname,
-          rejectUnauthorized: false,
-        });
-        sock.once('secureConnect', () => {
-          const cert = sock.getPeerCertificate(true);
-          if (!cert || !cert.raw) { sock.destroy(new Error('Certificat serveur absent')); return; }
-          const actual = crypto.createHash('sha256').update(cert.raw).digest('hex');
-          const a = Buffer.from(actual, 'hex'), b = Buffer.from(pin, 'hex');
-          if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-            sock.destroy(new Error(`Empreinte TLS inattendue (${actual.slice(0, 16)}…)`));
-          }
-        });
-        return sock;
-      };
-    } else if (isTls) {
-      reqOpts.rejectUnauthorized = true;
-    }
-
-    const req = mod.request(reqOpts);
+    let activeReq = null;
+    let preSock = null;
     const timer = setTimeout(() => {
-      req.destroy(new Error('Délai de connexion WebSocket dépassé'));
+      if (activeReq) activeReq.destroy(new Error('Délai de connexion WebSocket dépassé'));
+      else if (preSock) preSock.destroy(new Error('Délai de connexion WebSocket dépassé'));
+      else done(reject, new Error('Délai de connexion WebSocket dépassé'));
     }, timeout);
 
-    req.on('upgrade', (res, socket, head) => {
-      // Double vérification de l'empreinte TLS sur le socket établi si épinglage actif
-      if (isTls && pin) {
-        const cert = socket.getPeerCertificate?.(true);
-        if (!cert || !cert.raw) { socket.destroy(); return done(reject, new Error('Certificat TLS absent')); }
-        const actual = crypto.createHash('sha256').update(cert.raw).digest('hex');
-        if (!crypto.timingSafeEqual(Buffer.from(actual, 'hex'), Buffer.from(pin, 'hex'))) {
-          socket.destroy();
-          return done(reject, new Error('Empreinte TLS refusée'));
+    const startUpgrade = verifiedSock => {
+      if (settled) { try { verifiedSock?.destroy(); } catch {} return; }
+      if (verifiedSock) {
+        reqOpts.createConnection = () => verifiedSock;
+      } else if (isTls) {
+        reqOpts.rejectUnauthorized = true;
+      }
+      const req = mod.request(reqOpts);
+      activeReq = req;
+      req.on('upgrade', (res, socket, head) => {
+        if (isTls && pin) {
+          const cert = socket.getPeerCertificate?.(true);
+          if (!cert || !cert.raw) { socket.destroy(); return done(reject, new Error('Certificat TLS absent')); }
+          const actual = crypto.createHash('sha256').update(cert.raw).digest('hex');
+          if (!crypto.timingSafeEqual(Buffer.from(actual, 'hex'), Buffer.from(pin, 'hex'))) {
+            socket.destroy();
+            return done(reject, new Error('Empreinte TLS refusée'));
+          }
         }
-      }
-      const got = String(res.headers['sec-websocket-accept'] || '');
-      const ga = Buffer.from(got), ea = Buffer.from(expectedAccept);
-      if (res.statusCode !== 101 || ga.length !== ea.length || !crypto.timingSafeEqual(ga, ea)) {
-        socket.destroy();
-        return done(reject, new Error('Poignée de main WebSocket invalide'));
-      }
-      const conn = new WsConn(socket, { isClient: true, maxPayload });
-      conn.feed(head);
-      done(resolve, conn);
-    });
+        const got = String(res.headers['sec-websocket-accept'] || '');
+        const ga = Buffer.from(got), ea = Buffer.from(expectedAccept);
+        if (res.statusCode !== 101 || ga.length !== ea.length || !crypto.timingSafeEqual(ga, ea)) {
+          socket.destroy();
+          return done(reject, new Error('Poignée de main WebSocket invalide'));
+        }
+        const conn = new WsConn(socket, { isClient: true, maxPayload });
+        conn.feed(head);
+        done(resolve, conn);
+      });
+      req.on('response', res => {
+        res.resume();
+        done(reject, new Error(`Le serveur a refusé la connexion WebSocket (HTTP ${res.statusCode})`));
+      });
+      req.on('error', err => done(reject, err));
+      req.end();
+    };
 
-    req.on('response', res => {
-      res.resume();
-      done(reject, new Error(`Le serveur a refusé la connexion WebSocket (HTTP ${res.statusCode})`));
-    });
-    req.on('error', err => done(reject, err));
-    req.end();
+    // Épinglage TLS : on vérifie l'empreinte SHA-256 AVANT d'émettre la moindre requête HTTP Upgrade.
+    if (isTls && pin) {
+      const sock = tls.connect({
+        host: u.hostname,
+        port: Number(u.port) || 443,
+        servername: net.isIP(u.hostname) ? undefined : u.hostname,
+        rejectUnauthorized: false,
+      });
+      preSock = sock;
+      sock.once('error', err => done(reject, err));
+      sock.once('secureConnect', () => {
+        if (settled) { try { sock.destroy(); } catch {} return; }
+        const cert = sock.getPeerCertificate(true);
+        if (!cert || !cert.raw) {
+          const err = new Error('Certificat serveur absent');
+          sock.destroy(err);
+          return done(reject, err);
+        }
+        const actual = crypto.createHash('sha256').update(cert.raw).digest('hex');
+        const a = Buffer.from(actual, 'hex'), b = Buffer.from(pin, 'hex');
+        if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+          const err = new Error(`Empreinte TLS inattendue (${actual.slice(0, 16)}…)`);
+          sock.destroy(err);
+          return done(reject, err);
+        }
+        reqOpts.rejectUnauthorized = false;
+        startUpgrade(sock);
+      });
+    } else {
+      startUpgrade(null);
+    }
   });
 }
 
