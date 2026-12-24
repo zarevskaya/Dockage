@@ -39,6 +39,7 @@ function renderStacks(sub) {
     return;
   }
 
+  const secBtn = h('button.btn', { type: 'button', onclick: () => openSecretsAuditModal() }, icon('shield'), 'Audit Secrets');
   const tplBtn = h('button.btn', { type: 'button', onclick: () => openTemplatesModal() }, icon('sparkles'), 'Modèles');
   const gitBtn = h('button.btn', { type: 'button', onclick: () => openGitImportModal() }, icon('git'), 'Depuis Git');
   const newBtn = h('button.btn.primary', { type: 'button', onclick: () => openCreateStackModal() }, icon('layers'), 'Nouvelle stack');
@@ -61,7 +62,7 @@ function renderStacks(sub) {
   }, l)));
 
   page.append(h('div.page',
-    pageHead('Stacks', h('span#stacks-sub', 'Découverte Compose (local & agents)'), refreshBtn, tplBtn, gitBtn, newBtn),
+    pageHead('Stacks', h('span#stacks-sub', 'Découverte Compose (local & agents)'), refreshBtn, secBtn, tplBtn, gitBtn, newBtn),
     h('div#stacktabs'),
     h('div#stacks-notice'),
     h('div.toolbar', search, seg, h('span.spacer'), h('div.viewopts#stacks-viewopts')),
@@ -952,4 +953,199 @@ async function openCreateStackModal(preset = null) {
       ed = window.DockageEditor.createEditor(editorHost, { value: preset?.compose || sample, mode: 'yaml' });
     }
   }).catch(e => { if (!closed) errEl.textContent = e.message; });
+}
+
+/* Assistant d'audit & de protection des secrets dans les fichiers Compose */
+async function openSecretsAuditModal(initialProject = null) {
+  const body = h('div', h('div.skel', { style: 'height:110px' }));
+  const close = () => { m.remove(); document.removeEventListener('keydown', onEsc); };
+  const onEsc = e => { if (e.key === 'Escape') close(); };
+  const m = h('div.modal', { role: 'dialog', 'aria-modal': 'true', onclick: e => { if (e.target === m) close(); } },
+    h('div.box.glass', { style: 'width:min(820px,100%);max-height:88vh;overflow:auto' },
+      h('h3', { style: 'display:flex;align-items:center;gap:8px' }, icon('shield'), 'Assistant Secrets · Protection des mots de passe'),
+      h('p.muted', { style: 'margin-bottom:14px;font-size:12.5px' },
+        'Analyse vos fichiers docker-compose.yml locaux pour repérer les mots de passe ou jetons écrits en clair et les déplacer proprement sans casser vos applications.'),
+      body,
+      h('div.acts', h('button.btn.ghost', { type: 'button', onclick: close }, 'Fermer'))));
+  document.addEventListener('keydown', onEsc);
+  document.body.append(m);
+
+  let auditData = null;
+
+  const loadAudit = async () => {
+    fill(body, h('div.skel', { style: 'height:110px' }));
+    try {
+      auditData = await api('GET', '/api/stacks/secrets-audit');
+      if (initialProject) {
+        const match = (auditData.stacks || []).find(s => s.project === initialProject);
+        if (match) { renderStackWizard(match); return; }
+      }
+      renderOverview();
+    } catch (e) {
+      fill(body, h('p.error', e.message));
+    }
+  };
+
+  const renderOverview = () => {
+    const stacks = auditData?.stacks || [];
+    const total = auditData?.totalExposed || 0;
+    const exposedStacks = stacks.filter(s => s.exposedCount > 0);
+    const backedUp = stacks.filter(s => s.hasBackup);
+
+    const banner = total > 0
+      ? h('div.glass', { style: 'padding:12px 14px;border-radius:var(--r2);border:1px solid rgba(251,191,36,.4);background:rgba(251,191,36,.07);margin-bottom:14px;font-size:13px' },
+          h('b', `${total} secret${total > 1 ? 's' : ''} en clair détecté${total > 1 ? 's' : ''}`),
+          ` sur ${exposedStacks.length} stack${exposedStacks.length > 1 ? 's' : ''}. Cliquez sur une stack pour lancer l’assistant guidé.`)
+      : h('div.glass', { style: 'padding:14px;border-radius:var(--r2);border:1px solid rgba(52,211,153,.38);background:rgba(52,211,153,.07);margin-bottom:14px;font-size:13px' },
+          h('b', 'Parfait ! '), 'Aucun mot de passe ni jeton en clair n’a été détecté dans vos fichiers Compose locaux.');
+
+    const listEl = stacks.length === 0
+      ? h('p.muted', { style: 'text-align:center;padding:18px 0;font-size:13px' }, 'Aucune stack locale configurée dans STACKS_DIRS.')
+      : h('div', { style: 'display:grid;gap:8px' }, stacks.map(s => {
+          const hasExp = s.exposedCount > 0;
+          return h('div.glass', {
+            style: `padding:12px 14px;border-radius:var(--r2);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;border:1px solid ${hasExp ? 'rgba(251,191,36,.35)' : 'rgba(var(--fg-rgb),.08)'}`,
+          },
+            h('div', { style: 'min-width:0' },
+              h('div', { style: 'display:flex;align-items:center;gap:8px;flex-wrap:wrap' },
+                h('b', s.project),
+                hasExp
+                  ? h('span.tag.warn', `${s.exposedCount} secret${s.exposedCount > 1 ? 's' : ''} en clair`)
+                  : h('span.tag.ok', 'Propre'),
+                s.hasBackup ? h('span.tag', 'Sauvegarde dispo') : null),
+              h('div.faint.mono', { style: 'font-size:11px;margin-top:2px' }, `${s.dir}/${s.composeFile}`)),
+            h('div', { style: 'display:flex;align-items:center;gap:6px;flex-wrap:wrap' },
+              s.hasBackup ? h('button.btn.ghost', {
+                type: 'button',
+                onclick: async e => {
+                  await busy(e.currentTarget, async () => {
+                    await api('POST', `/api/stacks/${encodeURIComponent(s.project)}/secrets/restore`, {});
+                    toast(`Sauvegarde restaurée pour « ${s.project} »`, 'ok');
+                    await loadAudit();
+                  });
+                },
+              }, 'Restaurer') : null,
+              hasExp ? h('button.btn.primary', {
+                type: 'button',
+                onclick: () => renderStackWizard(s),
+              }, 'Sécuriser →') : null));
+        }));
+
+    fill(body, banner, listEl, backedUp.length ? h('p.faint', { style: 'font-size:11.5px;margin-top:10px' }, 'Une sauvegarde automatique (.bak) est conservée dans le dossier de chaque stack migrée.') : null);
+  };
+
+  const renderStackWizard = st => {
+    const selected = new Set((st.findings || []).map(f => f.id));
+    const anyDockerSecretCompat = (st.findings || []).some(f => f.supportsDockerSecret);
+    let mode = 'env';
+    const previewBox = h('div');
+    const errBox = h('p.error', { style: 'margin:8px 0 0' });
+
+    const modeRadios = h('div', { style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin:12px 0' });
+    const renderModeCards = () => {
+      fill(modeRadios,
+        h('button', {
+          type: 'button',
+          className: 'tplcard' + (mode === 'env' ? ' on' : ''),
+          style: `text-align:left;${mode === 'env' ? 'border-color:var(--v);background:rgba(var(--v-rgb),.1)' : ''}`,
+          onclick: () => { mode = 'env'; renderModeCards(); clear(previewBox); },
+        },
+          h('div.tpl-top', h('b', 'Fichier .env protégé (chmod 600)'), h('span.tag.ok', 'Recommandé')),
+          h('span.faint', 'Compatible avec 100 % des images Docker. Zéro risque de casser l’application : remplace par ${VAR} et déplace la valeur dans .env.')),
+        h('button', {
+          type: 'button',
+          className: 'tplcard' + (mode === 'docker_secret' ? ' on' : ''),
+          disabled: !anyDockerSecretCompat,
+          style: `text-align:left;${!anyDockerSecretCompat ? 'opacity:.45;cursor:not-allowed;' : ''}${mode === 'docker_secret' ? 'border-color:var(--v);background:rgba(var(--v-rgb),.1)' : ''}`,
+          onclick: () => { if (!anyDockerSecretCompat) return; mode = 'docker_secret'; renderModeCards(); clear(previewBox); },
+        },
+          h('div.tpl-top', h('b', 'Docker Secrets natifs (*_FILE)'), h('span.tag', anyDockerSecretCompat ? 'Compatible' : 'Non supporté')),
+          h('span.faint', anyDockerSecretCompat
+            ? 'Crée ./secrets/<nom> (600) pour les variables compatibles (Postgres, MariaDB, Nextcloud…) et garde .env pour les autres.'
+            : 'Aucune image de cette stack n’est dans la liste blanche *_FILE vérifiée : utilisez le mode .env ci-contre.')));
+    };
+    renderModeCards();
+
+    const findingsList = h('div', { style: 'display:grid;gap:6px;margin:10px 0 14px' }, (st.findings || []).map(f => {
+      const chk = h('input', {
+        type: 'checkbox',
+        checked: true,
+        onchange: () => {
+          if (chk.checked) selected.add(f.id); else selected.delete(f.id);
+          clear(previewBox);
+        },
+      });
+      return h('label.glass', { style: 'display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 12px;border-radius:var(--r1);cursor:pointer;font-size:12.5px' },
+        h('div', { style: 'display:flex;align-items:center;gap:10px;min-width:0' },
+          chk,
+          h('div', { style: 'min-width:0' },
+            h('div', { style: 'display:flex;align-items:center;gap:6px;flex-wrap:wrap' },
+              h('span.tag', f.service),
+              h('b.mono', f.key),
+              f.supportsDockerSecret ? h('span.tag.ok', 'Docker Secret OK') : null),
+            h('div.faint.mono', { style: 'font-size:11px;margin-top:2px' }, `Valeur masquée : ${f.masked} (${f.length} car.) → \${${f.suggestedEnvKey}}`))),
+      );
+    }));
+
+    const doPreview = async btn => {
+      errBox.textContent = '';
+      if (!selected.size) { errBox.textContent = 'Sélectionnez au moins un secret.'; return; }
+      await busy(btn, async () => {
+        try {
+          const r = await api('POST', `/api/stacks/${encodeURIComponent(st.project)}/secrets/preview`, {
+            ids: Array.from(selected),
+            mode,
+          });
+          fill(previewBox,
+            h('div.glass', { style: 'padding:12px;border-radius:var(--r2);margin:12px 0;display:grid;gap:10px' },
+              h('div', { style: 'font-size:12.5px' },
+                h('b', 'Aperçu des changements : '),
+                r.envCount ? `${r.envCount} variable(s) déplacée(s) dans .env (${r.envKeys.join(', ')})` : '',
+                r.envCount && r.dockerSecretCount ? ' · ' : '',
+                r.dockerSecretCount ? `${r.dockerSecretCount} fichier(s) dans ./secrets/ (${r.secretNames.join(', ')})` : ''),
+              h('div', { style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px' },
+                h('div',
+                  h('div.faint', { style: 'font-size:11px;margin-bottom:4px' }, 'Avant (valeurs masquées)'),
+                  h('pre.mono', { style: 'margin:0;padding:10px;border-radius:8px;background:rgba(0,0,0,.35);font-size:11px;max-height:220px;overflow:auto;white-space:pre-wrap' }, r.maskedBefore)),
+                h('div',
+                  h('div.faint', { style: 'font-size:11px;margin-bottom:4px;color:var(--ok)' }, 'Après (propre, sans secret en clair)'),
+                  h('pre.mono', { style: 'margin:0;padding:10px;border-radius:8px;background:rgba(0,0,0,.35);font-size:11px;max-height:220px;overflow:auto;white-space:pre-wrap' }, r.maskedAfter)))));
+        } catch (e) { errBox.textContent = e.message; }
+      });
+    };
+
+    const doApply = async (btn, redeploy) => {
+      errBox.textContent = '';
+      if (!selected.size) { errBox.textContent = 'Sélectionnez au moins un secret.'; return; }
+      await busy(btn, async () => {
+        try {
+          const r = await api('POST', `/api/stacks/${encodeURIComponent(st.project)}/secrets/apply`, {
+            ids: Array.from(selected),
+            mode,
+            redeploy,
+          });
+          toast(`${r.migratedCount} secret(s) sécurisé(s) sur « ${st.project} »${redeploy ? ' · Redéploiement lancé' : ' (sauvegarde .bak créée)'}`, 'ok');
+          await loadAudit();
+          if (typeof loadStacksList === 'function') loadStacksList();
+        } catch (e) { errBox.textContent = e.message; }
+      });
+    };
+
+    fill(body,
+      h('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap' },
+        h('button.btn.ghost', { type: 'button', onclick: renderOverview }, '← Retour à la liste'),
+        h('span.mono.faint', { style: 'font-size:12px' }, `${st.project} · ${st.dir}/${st.composeFile}`)),
+      h('div', { style: 'font-size:12.5px;font-weight:600;margin-top:6px' }, '1. Choisissez la méthode de protection'),
+      modeRadios,
+      h('div', { style: 'font-size:12.5px;font-weight:600;margin-top:6px' }, `2. Secrets détectés (${st.findings.length})`),
+      findingsList,
+      previewBox,
+      errBox,
+      h('div', { style: 'display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:12px' },
+        h('button.btn', { type: 'button', onclick: e => doPreview(e.currentTarget) }, 'Prévisualiser Avant / Après'),
+        h('button.btn', { type: 'button', onclick: e => doApply(e.currentTarget, false) }, 'Enregistrer (sans couper l’app)'),
+        h('button.btn.primary', { type: 'button', onclick: e => doApply(e.currentTarget, true) }, 'Enregistrer & redéployer')));
+  };
+
+  await loadAudit();
 }

@@ -1,6 +1,9 @@
 'use strict';
 /* Routes HTTP de gestion des Stacks Compose (local et agents distants) + paramètres STACKS_DIRS. */
+const fs = require('fs');
+const path = require('path');
 const stacksMod = require('../stacks');
+const stackSecrets = require('../stack-secrets');
 const stackTemplates = require('../stack-templates');
 const settings = require('../settings');
 const checks = require('../checks');
@@ -47,6 +50,101 @@ module.exports = router => {
 
   router.get('/api/stacks/templates', ({ send }) => {
     send(200, { templates: stackTemplates.TEMPLATES });
+  });
+
+  // Audit & Assistant de protection des secrets (stacks locales montées dans STACKS_DIRS)
+  router.get('/api/stacks/secrets-audit', async ({ send }) => {
+    try {
+      const dirs = settings.getStacksDirs();
+      const listed = await localStacks.list();
+      const results = [];
+      let totalExposed = 0;
+      for (const s of listed.stacks || []) {
+        if (!s.dir || !s.composeFile) continue;
+        try {
+          const realDir = stacksMod.assertSafeDir(s.dir, dirs);
+          const composePath = stacksMod.assertSafeFile(realDir, s.composeFile, dirs);
+          const text = fs.readFileSync(composePath, 'utf8');
+          const findings = stackSecrets.publicFindings(stackSecrets.scanComposeText(text));
+          const hasBak = stackSecrets.hasBackup(realDir);
+          totalExposed += findings.length;
+          results.push({
+            project: s.project,
+            dir: s.dir,
+            composeFile: s.composeFile,
+            status: s.status,
+            exposedCount: findings.length,
+            hasBackup: hasBak,
+            findings,
+          });
+        } catch {}
+      }
+      results.sort((a, b) => b.exposedCount - a.exposedCount || a.project.localeCompare(b.project));
+      send(200, { totalExposed, stacks: results });
+    } catch (e) { send(502, { error: e.message }); }
+  });
+
+  router.post(/^\/api\/stacks\/([^/]+)\/secrets\/preview$/, async ({ send, params: [project], body }) => {
+    const clean = String(project || '');
+    if (!stacksMod.PROJECT_RE.test(clean)) return send(400, { error: 'Nom de stack invalide' });
+    try {
+      const dirs = settings.getStacksDirs();
+      const s = await localStacks.get(clean);
+      if (!s.dir || !s.composeFile) return send(400, { error: 'Dossier Compose introuvable pour cette stack' });
+      const realDir = stacksMod.assertSafeDir(s.dir, dirs);
+      const composePath = stacksMod.assertSafeFile(realDir, s.composeFile, dirs);
+      const composeText = fs.readFileSync(composePath, 'utf8');
+      const envPath = path.join(realDir, '.env');
+      const envText = fs.existsSync(envPath) ? fs.readFileSync(envPath, 'utf8') : '';
+      const mode = body.mode === 'docker_secret' ? 'docker_secret' : 'env';
+      const mig = stackSecrets.buildMigration(composeText, envText, body.ids, mode);
+      send(200, {
+        project: clean,
+        mode,
+        migratedCount: mig.migratedCount,
+        envCount: mig.envCount,
+        dockerSecretCount: mig.dockerSecretCount,
+        envKeys: mig.envKeys,
+        secretNames: mig.secretFiles.map(sf => sf.name),
+        maskedBefore: mig.maskedBefore,
+        maskedAfter: mig.maskedAfter,
+      });
+    } catch (e) { send(e.status || 400, { error: e.message }); }
+  });
+
+  router.post(/^\/api\/stacks\/([^/]+)\/secrets\/apply$/, async ({ req, send, params: [project], body }) => {
+    const clean = String(project || '');
+    if (!stacksMod.PROJECT_RE.test(clean)) return send(400, { error: 'Nom de stack invalide' });
+    try {
+      const dirs = settings.getStacksDirs();
+      const s = await localStacks.get(clean);
+      if (!s.dir || !s.composeFile) return send(400, { error: 'Dossier Compose introuvable pour cette stack' });
+      const realDir = stacksMod.assertSafeDir(s.dir, dirs);
+      stacksMod.assertSafeFile(realDir, s.composeFile, dirs, { forWrite: true });
+      const mode = body.mode === 'docker_secret' ? 'docker_secret' : 'env';
+      const res = stackSecrets.applyMigration(realDir, s.composeFile, body.ids, mode, stacksMod.findComposeBin());
+      audit(req, 'secrets protégés', `${clean} (${res.migratedCount} secret(s), mode ${mode})`, 'ok');
+      let job = null;
+      if (body.redeploy) {
+        job = await localStacks.action(clean, 'up');
+      }
+      send(200, { ...res, job });
+    } catch (e) { send(e.status || 400, { error: e.message }); }
+  });
+
+  router.post(/^\/api\/stacks\/([^/]+)\/secrets\/restore$/, async ({ req, send, params: [project] }) => {
+    const clean = String(project || '');
+    if (!stacksMod.PROJECT_RE.test(clean)) return send(400, { error: 'Nom de stack invalide' });
+    try {
+      const dirs = settings.getStacksDirs();
+      const s = await localStacks.get(clean);
+      if (!s.dir || !s.composeFile) return send(400, { error: 'Dossier Compose introuvable pour cette stack' });
+      const realDir = stacksMod.assertSafeDir(s.dir, dirs);
+      stacksMod.assertSafeFile(realDir, s.composeFile, dirs, { forWrite: true });
+      const res = stackSecrets.restoreBackup(realDir, s.composeFile);
+      audit(req, 'sauvegarde secrets restaurée', clean, 'ok');
+      send(200, res);
+    } catch (e) { send(e.status || 400, { error: e.message }); }
   });
 
   router.post('/api/stacks/git-fetch', async ({ send, body }) => {

@@ -731,6 +731,7 @@ function createStackManager({
 
 module.exports = {
   PROJECT_RE,
+  findComposeBin,
   parseStacksDirs,
   assertSafeDir,
   assertSafeFile,
