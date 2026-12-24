@@ -114,26 +114,25 @@ Tout se règle dans `.env` (modèle commenté : [`.env.example`](.env.example)),
 
 ---
 
-<details>
-<summary><strong>Multi-serveurs (Agent Dockage)</strong></summary>
+## Multi-serveurs (Agent Dockage)
 
-L'image `ghcr.io/zarevskaya/dockage-agent:latest` est prête à l'emploi (aucun port à ouvrir sur le serveur distant).
+Vous pouvez piloter plusieurs serveurs Docker depuis une seule interface Dockage. L'agent établit une connexion sortante chiffrée vers votre instance principale : **vous n'avez aucun port entrant à ouvrir** sur vos serveurs distants.
 
-1. Dans votre instance principale de **Dockage**, allez dans **Serveurs › Ajouter un serveur** : Dockage génère un `docker-compose.yml` complet et déjà pré-rempli (`DOCKAGE_URL`, `ENROLL_TOKEN`, options).
-2. Sur le **serveur distant**, créez le dossier et enregistrez-y ce `docker-compose.yml` :
+1. Dans votre instance principale de **Dockage**, ouvrez **Serveurs › Ajouter un serveur** : Dockage génère un `docker-compose.yml` complet et déjà pré-rempli avec l'adresse de votre serveur principal et un jeton d'enrôlement unique.
+2. Sur le **serveur distant**, créez un dossier et collez-y ce `docker-compose.yml` :
    ```bash
    mkdir -p dockage-agent && cd dockage-agent
    nano docker-compose.yml   # collez le contenu généré par Dockage
    ```
-   *(Vous pouvez aussi récupérer le modèle vierge : `curl -fsSL https://raw.githubusercontent.com/zarevskaya/Dockage/main/agent/docker-compose.agent.yml -o docker-compose.yml`.)*
+   *(Modèle vierge disponible : `curl -fsSL https://raw.githubusercontent.com/zarevskaya/Dockage/main/agent/docker-compose.agent.yml -o docker-compose.yml`.)*
 3. Démarrez l'agent :
    ```bash
-   docker compose up -d
+   docker compose pull && docker compose up -d
    ```
 
-Après le 1er démarrage, l'identité Ed25519 est sauvée dans `./agent-data/` : vous pouvez retirer `ENROLL_TOKEN` du fichier. Modèle de référence : [`agent/docker-compose.agent.yml`](agent/docker-compose.agent.yml).
+Le serveur apparaît automatiquement **En ligne** dans Dockage. Après le 1er démarrage, son identité est enregistrée dans `./agent-data/` (vous pouvez retirer `ENROLL_TOKEN` du fichier), et vous pourrez ensuite mettre à jour l'agent **en 1 clic** directement depuis Dockage. Modèle de référence : [`agent/docker-compose.agent.yml`](agent/docker-compose.agent.yml).
 
-</details>
+---
 
 <details>
 <summary><strong>Dépannage</strong></summary>
