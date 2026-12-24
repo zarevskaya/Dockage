@@ -512,32 +512,56 @@ function openSelfUpdateModal() {
       errEl.textContent = msg;
       errEl.hidden = false;
     };
+    const fetchWithTimeout = (url, opts = {}, ms = 4000) => {
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), ms);
+      return fetch(url, { ...opts, signal: ac.signal }).finally(() => clearTimeout(timer));
+    };
+    const finishReload = () => {
+      setStep(100, 'Dockage est à jour ! Rechargement…');
+      setTimeout(() => location.reload(), 400);
+    };
     const tick = async () => {
       tries++;
       const pctVal = Math.min(95, 60 + tries * 3);
       setStep(pctVal, 'Redémarrage de Dockage… attente du contrôle de santé (/healthz)');
       try {
-        const r = await fetch('/healthz', { cache: 'no-store' });
+        const r = await fetchWithTimeout('/healthz', { cache: 'no-store' });
         if (r.ok) {
           const newBoot = r.headers.get('X-Dockage-Boot') || '';
           if (newBoot && (!bootId || newBoot !== bootId)) {
-            setStep(100, 'Dockage est à jour ! Rechargement…');
-            setTimeout(() => location.reload(), 400);
+            finishReload();
             return;
           }
-          // Même processus encore actif : vérifie si le helper a échoué pour afficher la cause réelle.
+          // Même processus encore actif (ou en-tête X-Dockage-Boot filtré par un proxy) :
+          // vérifie le statut du helper pour afficher la cause réelle d'un échec ou détecter le redémarrage.
           if (helperId && tries >= 2) {
             try {
-              const st = await api('GET', `/api/self-update/status?helper=${encodeURIComponent(helperId)}&passive=1`);
-              if (st.state === 'failed') {
-                return failModal(`Échec de l’auto-mise à jour : ${st.error || 'erreur inconnue'}`);
+              const stRes = await fetchWithTimeout(
+                `/api/self-update/status?helper=${encodeURIComponent(helperId)}&passive=1`,
+                { credentials: 'same-origin', cache: 'no-store' },
+              );
+              if (stRes.status === 401 && !newBoot) {
+                // Les sessions étant en mémoire, un 401 juste après /healthz 200 indique un nouveau processus Dockage.
+                finishReload();
+                return;
+              }
+              if (stRes.ok) {
+                const st = await stRes.json().catch(() => ({}));
+                if (st.bootId && bootId && st.bootId !== bootId) {
+                  finishReload();
+                  return;
+                }
+                if (st.state === 'failed') {
+                  return failModal(`Échec de l’auto-mise à jour : ${st.error || 'erreur inconnue'}`);
+                }
               }
             } catch {}
           }
         }
       } catch {}
       if (tries < 60) setTimeout(tick, 2000);
-      else failModal('Dockage n’a pas basculé vers la nouvelle version dans le délai imparti. Vérifiez le journal Docker du conteneur dockage-self-updater-*.');
+      else failModal('Dockage n’a pas basculé vers la nouvelle version dans le délai imparti. Vérifiez le journal Docker du conteneur dockage-self-updater-* (ou rechargez la page si un reverse proxy met en cache l’ancienne IP).');
     };
     setTimeout(tick, 2500);
   };

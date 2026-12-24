@@ -321,8 +321,9 @@ module.exports = router => {
       if (info.State?.Running) return send(200, { state: 'running', bootId: core.BOOT_ID });
       const code = info.State?.ExitCode ?? 1;
       if (code === 0) return send(200, { state: 'ok', bootId: core.BOOT_ID });
-      const logs = (await docker.lastLogs(helperId, 20)).trim();
-      const errLine = logs.split('\n').map(l => l.trim()).filter(Boolean).slice(-3).join(' · ')
+      const rawLogs = await docker.lastLogs(helperId, 20);
+      const logLines = Array.isArray(rawLogs) ? rawLogs : String(rawLogs || '').split('\n');
+      const errLine = logLines.map(l => String(l).trim()).filter(Boolean).slice(-3).join(' · ')
         || info.State?.Error
         || `Le conteneur de mise à jour a quitté avec le code ${code}`;
       if (!reportedFailedHelpers.has(helperId)) {
