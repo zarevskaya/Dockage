@@ -951,6 +951,39 @@ code.secret{font-size:12.5px;color:var(--text);background:rgba(var(--fg-rgb),.06
 .upcheck-bar .upcheck-title .i{width:15px;height:15px;color:var(--v);flex:none}
 .upcheck-nodes{display:flex;flex-wrap:wrap;gap:6px}
 .upcheck-nodes .chip{font-size:11px;padding:2px 8px}
+/* Assistant Audit Secrets (page Stacks) */
+.sec-banner{display:flex;align-items:center;gap:12px;padding:13px 16px;border-radius:var(--r2);margin-bottom:16px;font-size:13px;line-height:1.45;border:1px solid rgba(var(--fg-rgb),.1)}
+.sec-banner.warn{border-color:rgba(251,191,36,.35);background:linear-gradient(135deg,rgba(251,191,36,.09),rgba(251,191,36,.02))}
+.sec-banner.ok{border-color:rgba(52,211,153,.35);background:linear-gradient(135deg,rgba(52,211,153,.09),rgba(52,211,153,.02))}
+.sec-banner .i{width:18px;height:18px;flex:none}
+.sec-banner.warn .i{color:var(--warn)}
+.sec-banner.ok .i{color:var(--ok)}
+.sec-section-title{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:14px 0 8px}
+.sec-modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:16px}
+@media (max-width:640px){.sec-modes{grid-template-columns:1fr}}
+.sec-mode{position:relative;display:flex;flex-direction:column;gap:8px;padding:15px 16px;border-radius:var(--r2);border:1px solid rgba(var(--fg-rgb),.11);background:rgba(var(--fg-rgb),.025);text-align:left;color:inherit;cursor:pointer;transition:border-color .2s,background .2s,box-shadow .2s,transform .15s}
+.sec-mode:hover:not(:disabled){border-color:rgba(var(--v-rgb),.45);background:rgba(var(--v-rgb),.05)}
+.sec-mode.on{border-color:var(--v);background:linear-gradient(145deg,rgba(var(--v-rgb),.13),rgba(var(--v-rgb),.04));box-shadow:0 0 0 1px rgba(var(--v-rgb),.28),0 10px 24px -14px rgba(var(--v-rgb),.45)}
+.sec-mode:disabled{opacity:.52;cursor:not-allowed;background:rgba(var(--fg-rgb),.015)}
+.sec-mode-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.sec-mode-title{display:inline-flex;align-items:center;gap:8px;font-size:13.5px;font-weight:600;color:var(--fg)}
+.sec-mode-radio{width:16px;height:16px;border-radius:99px;border:2px solid rgba(var(--fg-rgb),.28);display:inline-flex;align-items:center;justify-content:center;flex:none;transition:border-color .2s}
+.sec-mode.on .sec-mode-radio{border-color:var(--v)}
+.sec-mode.on .sec-mode-radio::after{content:"";width:8px;height:8px;border-radius:99px;background:var(--v)}
+.sec-mode-desc{font-size:12px;line-height:1.45;color:var(--muted)}
+.sec-list{display:grid;gap:8px;margin-bottom:14px}
+.sec-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 14px;border-radius:var(--r1);border:1px solid rgba(var(--fg-rgb),.09);background:rgba(var(--fg-rgb),.025);cursor:pointer;transition:border-color .18s,background .18s}
+.sec-row:hover{border-color:rgba(var(--v-rgb),.35);background:rgba(var(--v-rgb),.04)}
+.sec-row-l{display:flex;align-items:center;gap:11px;min-width:0}
+.sec-row-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12.5px}
+.sec-row-sub{font-size:11.5px;color:var(--muted);margin-top:3px;font-family:var(--mono);display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.sec-mask{padding:1px 6px;border-radius:6px;background:rgba(var(--fg-rgb),.07);color:var(--fg);font-size:11px}
+.sec-diff{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}
+@media (max-width:680px){.sec-diff{grid-template-columns:1fr}}
+.sec-diff-pane{border-radius:var(--r1);border:1px solid rgba(var(--fg-rgb),.1);background:rgba(0,0,0,.28);overflow:hidden}
+.sec-diff-head{padding:6px 10px;font-size:11px;font-weight:600;border-bottom:1px solid rgba(var(--fg-rgb),.08);color:var(--muted)}
+.sec-diff-head.ok{color:var(--ok)}
+.sec-diff-pane pre{margin:0;padding:10px;font-size:11px;line-height:1.5;max-height:220px;overflow:auto;white-space:pre-wrap;word-break:break-word}
 /* Effets configurables (Réglages › Apparence › Barre de progression) */
 @keyframes pbar-shimmer{from{transform:translateX(-120%)}to{transform:translateX(260%)}}
 @keyframes pbar-stripes{from{background-position:0 0}to{background-position:28px 0}}

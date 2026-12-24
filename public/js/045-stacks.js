@@ -993,11 +993,12 @@ async function openSecretsAuditModal(initialProject = null) {
     const backedUp = stacks.filter(s => s.hasBackup);
 
     const banner = total > 0
-      ? h('div.glass', { style: 'padding:12px 14px;border-radius:var(--r2);border:1px solid rgba(251,191,36,.4);background:rgba(251,191,36,.07);margin-bottom:14px;font-size:13px' },
-          h('b', `${total} secret${total > 1 ? 's' : ''} en clair détecté${total > 1 ? 's' : ''}`),
-          ` sur ${exposedStacks.length} stack${exposedStacks.length > 1 ? 's' : ''}. Cliquez sur une stack pour lancer l’assistant guidé.`)
-      : h('div.glass', { style: 'padding:14px;border-radius:var(--r2);border:1px solid rgba(52,211,153,.38);background:rgba(52,211,153,.07);margin-bottom:14px;font-size:13px' },
-          h('b', 'Parfait ! '), 'Aucun mot de passe ni jeton en clair n’a été détecté dans vos fichiers Compose locaux.');
+      ? h('div.sec-banner.warn', icon('shield'),
+          h('div',
+            h('b', `${total} secret${total > 1 ? 's' : ''} en clair détecté${total > 1 ? 's' : ''}`),
+            ` sur ${exposedStacks.length} stack${exposedStacks.length > 1 ? 's' : ''}. Sélectionnez une stack pour la sécuriser.`))
+      : h('div.sec-banner.ok', icon('shield'),
+          h('div', h('b', 'Tout est propre ! '), 'Aucun mot de passe ni jeton en clair détecté dans vos fichiers Compose.'));
 
     const listEl = stacks.length === 0
       ? h('p.muted', { style: 'text-align:center;padding:18px 0;font-size:13px' }, 'Aucune stack locale configurée dans STACKS_DIRS.')
@@ -1041,32 +1042,33 @@ async function openSecretsAuditModal(initialProject = null) {
     const previewBox = h('div');
     const errBox = h('p.error', { style: 'margin:8px 0 0' });
 
-    const modeRadios = h('div', { style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin:12px 0' });
+    const modeRadios = h('div.sec-modes');
     const renderModeCards = () => {
       fill(modeRadios,
-        h('button', {
+        h('button.sec-mode' + (mode === 'env' ? '.on' : ''), {
           type: 'button',
-          className: 'tplcard' + (mode === 'env' ? ' on' : ''),
-          style: `text-align:left;${mode === 'env' ? 'border-color:var(--v);background:rgba(var(--v-rgb),.1)' : ''}`,
           onclick: () => { mode = 'env'; renderModeCards(); clear(previewBox); },
         },
-          h('div.tpl-top', h('b', 'Fichier .env protégé (chmod 600)'), h('span.tag.ok', 'Recommandé')),
-          h('span.faint', 'Compatible avec 100 % des images Docker. Zéro risque de casser l’application : remplace par ${VAR} et déplace la valeur dans .env.')),
-        h('button', {
+          h('div.sec-mode-head',
+            h('span.sec-mode-title', h('span.sec-mode-radio'), 'Fichier .env protégé'),
+            h('span.tag.ok', 'Recommandé')),
+          h('div.sec-mode-desc',
+            'Déplace les mots de passe dans un fichier .env (droits 600) et met ${VAR} dans le compose. Compatible avec 100 % des apps, sans risque.')),
+        h('button.sec-mode' + (mode === 'docker_secret' ? '.on' : ''), {
           type: 'button',
-          className: 'tplcard' + (mode === 'docker_secret' ? ' on' : ''),
           disabled: !anyDockerSecretCompat,
-          style: `text-align:left;${!anyDockerSecretCompat ? 'opacity:.45;cursor:not-allowed;' : ''}${mode === 'docker_secret' ? 'border-color:var(--v);background:rgba(var(--v-rgb),.1)' : ''}`,
           onclick: () => { if (!anyDockerSecretCompat) return; mode = 'docker_secret'; renderModeCards(); clear(previewBox); },
         },
-          h('div.tpl-top', h('b', 'Docker Secrets natifs (*_FILE)'), h('span.tag', anyDockerSecretCompat ? 'Compatible' : 'Non supporté')),
-          h('span.faint', anyDockerSecretCompat
-            ? 'Crée ./secrets/<nom> (600) pour les variables compatibles (Postgres, MariaDB, Nextcloud…) et garde .env pour les autres.'
-            : 'Aucune image de cette stack n’est dans la liste blanche *_FILE vérifiée : utilisez le mode .env ci-contre.')));
+          h('div.sec-mode-head',
+            h('span.sec-mode-title', h('span.sec-mode-radio'), 'Docker Secrets natifs'),
+            h('span.tag' + (anyDockerSecretCompat ? '.ok' : ''), anyDockerSecretCompat ? 'Compatible' : 'Indisponible')),
+          h('div.sec-mode-desc', anyDockerSecretCompat
+            ? 'Stocke les secrets compatibles dans ./secrets/ (masqués même dans docker inspect) et utilise .env pour les autres.'
+            : 'Non géré par les images de cette stack. Utilisez le fichier .env protégé ci-contre.')));
     };
     renderModeCards();
 
-    const findingsList = h('div', { style: 'display:grid;gap:6px;margin:10px 0 14px' }, (st.findings || []).map(f => {
+    const findingsList = h('div.sec-list', (st.findings || []).map(f => {
       const chk = h('input', {
         type: 'checkbox',
         checked: true,
@@ -1075,16 +1077,19 @@ async function openSecretsAuditModal(initialProject = null) {
           clear(previewBox);
         },
       });
-      return h('label.glass', { style: 'display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 12px;border-radius:var(--r1);cursor:pointer;font-size:12.5px' },
-        h('div', { style: 'display:flex;align-items:center;gap:10px;min-width:0' },
+      return h('label.sec-row',
+        h('div.sec-row-l',
           chk,
           h('div', { style: 'min-width:0' },
-            h('div', { style: 'display:flex;align-items:center;gap:6px;flex-wrap:wrap' },
+            h('div.sec-row-meta',
               h('span.tag', f.service),
               h('b.mono', f.key),
-              f.supportsDockerSecret ? h('span.tag.ok', 'Docker Secret OK') : null),
-            h('div.faint.mono', { style: 'font-size:11px;margin-top:2px' }, `Valeur masquée : ${f.masked} (${f.length} car.) → \${${f.suggestedEnvKey}}`))),
-      );
+              f.supportsDockerSecret ? h('span.tag.ok', 'Docker Secret') : null),
+            h('div.sec-row-sub',
+              h('span.sec-mask', f.masked),
+              h('span', '→'),
+              h('span', `\${${f.suggestedEnvKey}}`)))),
+        h('span.faint', { style: 'font-size:11px;flex:none' }, `${f.length} car.`));
     }));
 
     const doPreview = async btn => {
@@ -1097,19 +1102,19 @@ async function openSecretsAuditModal(initialProject = null) {
             mode,
           });
           fill(previewBox,
-            h('div.glass', { style: 'padding:12px;border-radius:var(--r2);margin:12px 0;display:grid;gap:10px' },
-              h('div', { style: 'font-size:12.5px' },
-                h('b', 'Aperçu des changements : '),
-                r.envCount ? `${r.envCount} variable(s) déplacée(s) dans .env (${r.envKeys.join(', ')})` : '',
+            h('div', { style: 'margin:12px 0' },
+              h('div.faint', { style: 'font-size:12px' },
+                h('b', { style: 'color:var(--fg)' }, 'Résumé : '),
+                r.envCount ? `${r.envCount} variable(s) dans .env (${r.envKeys.join(', ')})` : '',
                 r.envCount && r.dockerSecretCount ? ' · ' : '',
                 r.dockerSecretCount ? `${r.dockerSecretCount} fichier(s) dans ./secrets/ (${r.secretNames.join(', ')})` : ''),
-              h('div', { style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px' },
-                h('div',
-                  h('div.faint', { style: 'font-size:11px;margin-bottom:4px' }, 'Avant (valeurs masquées)'),
-                  h('pre.mono', { style: 'margin:0;padding:10px;border-radius:8px;background:rgba(0,0,0,.35);font-size:11px;max-height:220px;overflow:auto;white-space:pre-wrap' }, r.maskedBefore)),
-                h('div',
-                  h('div.faint', { style: 'font-size:11px;margin-bottom:4px;color:var(--ok)' }, 'Après (propre, sans secret en clair)'),
-                  h('pre.mono', { style: 'margin:0;padding:10px;border-radius:8px;background:rgba(0,0,0,.35);font-size:11px;max-height:220px;overflow:auto;white-space:pre-wrap' }, r.maskedAfter)))));
+              h('div.sec-diff',
+                h('div.sec-diff-pane',
+                  h('div.sec-diff-head', 'Avant (valeurs masquées)'),
+                  h('pre.mono', r.maskedBefore)),
+                h('div.sec-diff-pane',
+                  h('div.sec-diff-head.ok', 'Après (propre, sans secret en clair)'),
+                  h('pre.mono', r.maskedAfter)))));
         } catch (e) { errBox.textContent = e.message; }
       });
     };
@@ -1135,9 +1140,9 @@ async function openSecretsAuditModal(initialProject = null) {
       h('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap' },
         h('button.btn.ghost', { type: 'button', onclick: renderOverview }, '← Retour à la liste'),
         h('span.mono.faint', { style: 'font-size:12px' }, `${st.project} · ${st.dir}/${st.composeFile}`)),
-      h('div', { style: 'font-size:12.5px;font-weight:600;margin-top:6px' }, '1. Choisissez la méthode de protection'),
+      h('div.sec-section-title', '1. Méthode de protection'),
       modeRadios,
-      h('div', { style: 'font-size:12.5px;font-weight:600;margin-top:6px' }, `2. Secrets détectés (${st.findings.length})`),
+      h('div.sec-section-title', `2. Secrets détectés (${st.findings.length})`),
       findingsList,
       previewBox,
       errBox,
