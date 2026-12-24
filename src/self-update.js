@@ -7,7 +7,13 @@
    5. Supprime l'ancien conteneur (jamais ses volumes), puis quitte (AutoRemove supprime ce helper). */
 const docker = require('./docker');
 const { createConfig, health } = require('./recreate');
-const { SELF_LABEL, BACKUP_SUFFIX, IMG_ID_RE, ID_RE } = require('./core');
+
+// Ne pas importer core.js ici : il charge registry.js -> registries.js -> store.js,
+// qui exige data/ en écriture alors que le helper tourne en ReadonlyRootfs sans volume data.
+const SELF_LABEL = 'dockage.self';
+const BACKUP_SUFFIX = '-dockage-ancien';
+const ID_RE = /^[a-f0-9]{12,64}$/;
+const IMG_ID_RE = /^sha256:[a-f0-9]{64}$/;
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
