@@ -10,6 +10,7 @@ const { serveAsset } = require('./assets');
 const { createRouter } = require('./router');
 const scheduler = require('./scheduler');
 const docker = require('./docker');
+const { BOOT_ID } = require('./core');
 const agents = require('./agents');
 const execWs = require('./exec-ws');
 
@@ -61,7 +62,7 @@ const server = http.createServer(async (req, res) => {
   try {
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
     const path = req.url.split('?')[0];
-    if (path === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }   // contrôle de santé Docker
+    if (path === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain', 'X-Dockage-Boot': BOOT_ID, 'Cache-Control': 'no-store' }); return res.end('ok'); }   // contrôle de santé Docker
 
     // 1. Bon nom d'hôte (avec DOMAIN) ; sinon redirection vers l'adresse officielle.
     if (!hostAllowed(req) && !config.DOMAIN) return refuseHost(req, res, path, send);
@@ -136,8 +137,19 @@ server.listen(PORT, async () => {
   else console.log(`  Domaine : https://${config.DOMAIN} (les accès par un autre nom ou l'IP y sont redirigés)`);
   try {
     const v = await docker.version(); console.log(`  Docker ${v.Version} joignable`);
+    const list = await docker.containers();
+    // Nettoie les éventuels helpers d'auto-mise à jour terminés (laissés sans AutoRemove pour pouvoir lire leurs logs en cas d'erreur).
+    setTimeout(async () => {
+      try {
+        for (const c of await docker.containers()) {
+          if (c.Labels?.['dockage.self.updater'] && c.State !== 'running') {
+            await docker.remove(c.Id, true).catch(() => {});
+          }
+        }
+      } catch {}
+    }, 15000).unref();
     // Mise à jour interrompue par un arrêt de Dockage (coupure…) : alerte, le service est peut-être à l'arrêt.
-    const cut = require('./interrupted').list(await docker.containers());
+    const cut = require('./interrupted').list(list);
     if (cut.length) require('./notify').alert('interrupted', { title: `Mise à jour interrompue : ${cut.map(i => i.name).join(', ')}`, priority: 8,
       message: `Conteneur${cut.length > 1 ? 's' : ''} concerné${cut.length > 1 ? 's' : ''} : ${cut.map(i => i.name).join(', ')}.\nDockage s’est arrêté au milieu d’une mise à jour (coupure de courant, redémarrage…). Le service est peut-être à l’arrêt.\nOuvrez la page Conteneurs de Dockage : un bandeau propose de remettre l’ancien conteneur en place ou de garder la nouvelle version.` });
   } catch (e) { console.log(`  ATTENTION : ${e.message}`); }

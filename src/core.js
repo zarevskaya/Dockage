@@ -10,6 +10,7 @@ const { imageOrigin } = require('./images');
 const SELF_LABEL = 'dockage.self';
 const SELF_LABELS = ['dockage.self', 'dockage.agent'];
 const BACKUP_SUFFIX = '-dockage-ancien';
+const BOOT_ID = crypto.randomBytes(6).toString('hex');
 const ID_RE = /^[a-f0-9]{12,64}$/;
 const NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}$/;
 const IMG_ID_RE = /^sha256:[a-f0-9]{64}$/;
@@ -508,6 +509,7 @@ module.exports = {
   SELF_LABEL,
   SELF_LABELS,
   BACKUP_SUFFIX,
+  BOOT_ID,
   ID_RE,
   NAME_RE,
   IMG_ID_RE,

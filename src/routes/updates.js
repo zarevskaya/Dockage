@@ -2,6 +2,7 @@
 // Mises à jour : vérification, lancement unitaire ou groupé (multi-serveurs), auto nocturne, horaires, file de jobs et reprises.
 const crypto = require('node:crypto');
 const docker = require('../docker');
+const { DOCKER_SOCKET } = require('../config');
 const checks = require('../checks');
 const jobs = require('../jobs');
 const { pickUpdates } = require('../pick');
@@ -245,39 +246,80 @@ module.exports = router => {
         return send(200, { upToDate: true, imageId: pulled.Id });
       }
 
-      const sockMount = (meInfo.Mounts || []).find(m => m.Destination === '/var/run/docker.sock');
-      const hostSock = sockMount?.Source || '/var/run/docker.sock';
-      const groupAdd = Array.isArray(meInfo.HostConfig?.GroupAdd) ? meInfo.HostConfig.GroupAdd : [];
+      // Nettoie les anciens helpers terminés avant d'en créer un nouveau.
+      for (const c of await docker.containers()) {
+        if (c.Labels?.['dockage.self.updater'] && c.State !== 'running') {
+          await docker.remove(c.Id, true).catch(() => {});
+        }
+      }
+
+      const sockMount = (meInfo.Mounts || []).find(m => m.Destination === DOCKER_SOCKET || m.Destination === '/var/run/docker.sock');
+      const hostSock = sockMount?.Source || DOCKER_SOCKET;
+      const groups = new Set([
+        ...(Array.isArray(meInfo.HostConfig?.GroupAdd) ? meInfo.HostConfig.GroupAdd.map(String) : []),
+        ...(typeof process.getgroups === 'function' ? process.getgroups().map(String) : []),
+      ]);
+      const groupAdd = [...groups].filter(Boolean);
       const helperName = `dockage-self-updater-${crypto.randomBytes(4).toString('hex')}`;
       const helperBody = {
         Image: pulled.Id,
         Entrypoint: ['node', '/app/src/self-update.js'],
+        Cmd: [],
         User: `${process.getuid()}:${process.getgid()}`,
         Env: [
           `TARGET_CONTAINER_ID=${meInfo.Id}`,
           `TARGET_IMAGE_ID=${pulled.Id}`,
           `TARGET_IMAGE_REF=${ref}`,
+          ...(DOCKER_SOCKET !== '/var/run/docker.sock' ? [`DOCKER_SOCKET=${DOCKER_SOCKET}`] : []),
           ...(process.env.DOCKER_HOST ? [`DOCKER_HOST=${process.env.DOCKER_HOST}`] : []),
         ],
         Labels: { 'dockage.self.updater': 'true' },
         HostConfig: {
-          AutoRemove: true,
+          AutoRemove: false,
           ReadonlyRootfs: true,
           CapDrop: ['ALL'],
           SecurityOpt: ['no-new-privileges:true'],
           ...(groupAdd.length ? { GroupAdd: groupAdd } : {}),
-          Binds: [`${hostSock}:/var/run/docker.sock`],
-          Memory: 128 * 1024 * 1024,
-          PidsLimit: 64,
+          Binds: [`${hostSock}:${DOCKER_SOCKET}`],
+          Memory: 256 * 1024 * 1024,
+          PidsLimit: 128,
         },
       };
       const created = await docker.create(helperName, helperBody);
       await docker.start(created.Id);
-      checks.markUpdated(core.nameOf(me));
       audit(req, 'auto-mise à jour de Dockage lancée', `${meInfo.Image.slice(7, 19)} → ${pulled.Id.slice(7, 19)}`, 'ok');
-      send(200, { updating: true, from: meInfo.Image, to: pulled.Id });
+      send(200, { updating: true, from: meInfo.Image, to: pulled.Id, helperId: created.Id, bootId: core.BOOT_ID });
     } catch (e) {
       audit(req, 'auto-mise à jour de Dockage échouée', e.message, 'err');
+      send(502, { error: e.message });
+    }
+  });
+
+  // Suivi du helper d'auto-mise à jour : permet à l'interface de détecter un échec du helper
+  // (et d'afficher la cause exacte) au lieu de croire à tort que Dockage a redémarré à jour.
+  const reportedFailedHelpers = new Set();
+  router.get('/api/self-update/status', async ({ req, q, send }) => {
+    const helperId = String(q.get('helper') || '').trim();
+    if (!core.ID_RE.test(helperId)) return send(400, { error: 'Identifiant de helper invalide' });
+    try {
+      const info = await docker.inspect(helperId);
+      if (info.Config?.Labels?.['dockage.self.updater'] !== 'true') {
+        return send(404, { state: 'gone', bootId: core.BOOT_ID });
+      }
+      if (info.State?.Running) return send(200, { state: 'running', bootId: core.BOOT_ID });
+      const code = info.State?.ExitCode ?? 1;
+      if (code === 0) return send(200, { state: 'ok', bootId: core.BOOT_ID });
+      const logs = (await docker.lastLogs(helperId, 20)).trim();
+      const errLine = logs.split('\n').map(l => l.trim()).filter(Boolean).slice(-3).join(' · ')
+        || info.State?.Error
+        || `Le conteneur de mise à jour a quitté avec le code ${code}`;
+      if (!reportedFailedHelpers.has(helperId)) {
+        reportedFailedHelpers.add(helperId);
+        audit(req, 'auto-mise à jour de Dockage échouée', errLine.slice(0, 400), 'err');
+      }
+      send(200, { state: 'failed', code, error: errLine, bootId: core.BOOT_ID });
+    } catch (e) {
+      if (e.status === 404) return send(200, { state: 'gone', bootId: core.BOOT_ID });
       send(502, { error: e.message });
     }
   });

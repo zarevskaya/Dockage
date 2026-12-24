@@ -552,28 +552,48 @@ function openSelfUpdateModal() {
     fill(progWrap, h('div.upprog-head', h('span.faint', msg), h('span.upprog-pct', `${pctVal} %`)), progressBar(pctVal));
   };
 
-  const waitReload = () => {
+  const waitReload = ({ helperId, bootId } = {}) => {
     let tries = 0;
+    const failModal = msg => {
+      updating = false;
+      cancelBtn.disabled = false;
+      pwIn.disabled = false;
+      codeIn.disabled = false;
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Télécharger et mettre à jour';
+      progWrap.hidden = true;
+      statusEl.hidden = true;
+      errEl.textContent = msg;
+      errEl.hidden = false;
+    };
     const tick = async () => {
       tries++;
       const pctVal = Math.min(95, 60 + tries * 3);
       setStep(pctVal, 'Redémarrage de Dockage… attente du contrôle de santé (/healthz)');
       try {
         const r = await fetch('/healthz', { cache: 'no-store' });
-        if (r.ok && tries >= 2) {
-          setStep(100, 'Dockage est à jour ! Rechargement…');
-          setTimeout(() => location.reload(), 400);
-          return;
+        if (r.ok) {
+          const newBoot = r.headers.get('X-Dockage-Boot') || '';
+          if (newBoot && (!bootId || newBoot !== bootId)) {
+            setStep(100, 'Dockage est à jour ! Rechargement…');
+            setTimeout(() => location.reload(), 400);
+            return;
+          }
+          // Même processus encore actif : vérifie si le helper a échoué pour afficher la cause réelle.
+          if (helperId && tries >= 2) {
+            try {
+              const st = await api('GET', `/api/self-update/status?helper=${encodeURIComponent(helperId)}&passive=1`);
+              if (st.state === 'failed') {
+                return failModal(`Échec de l’auto-mise à jour : ${st.error || 'erreur inconnue'}`);
+              }
+            } catch {}
+          }
         }
       } catch {}
       if (tries < 60) setTimeout(tick, 2000);
-      else {
-        updating = false;
-        cancelBtn.disabled = false;
-        statusEl.textContent = 'Dockage met plus de temps que prévu à redémarrer. Rechargez la page manuellement dans un instant.';
-      }
+      else failModal('Dockage n’a pas basculé vers la nouvelle version dans le délai imparti. Vérifiez le journal Docker du conteneur dockage-self-updater-*.');
     };
-    setTimeout(tick, 3000);
+    setTimeout(tick, 2500);
   };
 
   const submit = async ev => {
@@ -606,7 +626,7 @@ function openSelfUpdateModal() {
         for (const s of S.timers) { if (typeof s === 'function') s(); else clearInterval(s); }
         S.timers = [];
         setStep(55, 'Image prête : remplacement du conteneur par le helper éphémère…');
-        waitReload();
+        waitReload({ helperId: r.helperId, bootId: r.bootId });
       } catch (er) {
         updating = false;
         cancelBtn.disabled = false;
