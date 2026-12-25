@@ -974,7 +974,7 @@ async function openSecretsAuditModal(initialProject = null) {
     h('div.box.glass', { style: 'width:min(820px,100%);max-height:88vh;overflow:auto' },
       h('h3', { style: 'display:flex;align-items:center;gap:8px' }, icon('shield'), 'Assistant Secrets · Protection des mots de passe'),
       h('p.muted', { style: 'margin-bottom:14px;font-size:12.5px' },
-        'Analyse vos fichiers docker-compose.yml locaux pour repérer les mots de passe ou jetons écrits en clair et les déplacer proprement sans casser vos applications.'),
+        'Analyse vos fichiers docker-compose.yml (local et agents distants) pour repérer les mots de passe ou jetons écrits en clair et les déplacer proprement sans casser vos applications.'),
       body,
       h('div.acts', h('button.btn.ghost', { type: 'button', onclick: close }, 'Fermer'))));
   document.addEventListener('keydown', onEsc);
@@ -1011,32 +1011,35 @@ async function openSecretsAuditModal(initialProject = null) {
           h('div', h('b', 'Tout est propre ! '), 'Aucun mot de passe ni jeton en clair détecté dans vos fichiers Compose.'));
 
     const listEl = stacks.length === 0
-      ? h('p.muted', { style: 'text-align:center;padding:18px 0;font-size:13px' }, 'Aucune stack locale configurée dans STACKS_DIRS.')
+      ? h('p.muted', { style: 'text-align:center;padding:18px 0;font-size:13px' }, 'Aucune stack configurée dans STACKS_DIRS sur ce périmètre.')
       : h('div', { style: 'display:grid;gap:8px' }, stacks.map(s => {
           const hasExp = s.exposedCount > 0;
+          const sNode = s.nodeId || S.node || 'local';
           return h('div.glass', {
             style: `padding:12px 14px;border-radius:var(--r2);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;border:1px solid ${hasExp ? 'rgba(251,191,36,.35)' : 'rgba(var(--fg-rgb),.08)'}`,
           },
             h('div', { style: 'min-width:0' },
               h('div', { style: 'display:flex;align-items:center;gap:8px;flex-wrap:wrap' },
                 h('b', s.project),
+                S.node === 'all' && s.nodeName ? h('span.chip.srvtag', s.nodeName) : null,
                 hasExp
                   ? h('span.tag.warn', `${s.exposedCount} secret${s.exposedCount > 1 ? 's' : ''} en clair`)
                   : h('span.tag.ok', 'Propre'),
+                s.readOnly ? h('span.tag', 'Lecture seule') : null,
                 s.hasBackup ? h('span.tag', 'Sauvegarde dispo') : null),
               h('div.faint.mono', { style: 'font-size:11px;margin-top:2px' }, `${s.dir}/${s.composeFile}`)),
             h('div', { style: 'display:flex;align-items:center;gap:6px;flex-wrap:wrap' },
-              s.hasBackup ? h('button.btn.ghost', {
+              s.hasBackup && !s.readOnly ? h('button.btn.ghost', {
                 type: 'button',
                 onclick: async e => {
                   await busy(e.currentTarget, async () => {
-                    await api('POST', `/api/stacks/${encodeURIComponent(s.project)}/secrets/restore`, {});
+                    await api('POST', `/api/stacks/${encodeURIComponent(s.project)}/secrets/restore`, {}, { node: sNode });
                     toast(`Sauvegarde restaurée pour « ${s.project} »`, 'ok');
                     await loadAudit();
                   });
                 },
               }, 'Restaurer') : null,
-              hasExp ? h('button.btn.primary', {
+              hasExp && !s.readOnly ? h('button.btn.primary', {
                 type: 'button',
                 onclick: () => renderStackWizard(s),
               }, 'Sécuriser →') : null));
@@ -1102,6 +1105,7 @@ async function openSecretsAuditModal(initialProject = null) {
         h('span.faint', { style: 'font-size:11px;flex:none' }, `${f.length} car.`));
     }));
 
+    const stNode = st.nodeId || S.node || 'local';
     const doPreview = async btn => {
       errBox.textContent = '';
       if (!selected.size) { errBox.textContent = 'Sélectionnez au moins un secret.'; return; }
@@ -1110,7 +1114,7 @@ async function openSecretsAuditModal(initialProject = null) {
           const r = await api('POST', `/api/stacks/${encodeURIComponent(st.project)}/secrets/preview`, {
             ids: Array.from(selected),
             mode,
-          });
+          }, { node: stNode });
           fill(previewBox,
             h('div', { style: 'margin:12px 0' },
               h('div.faint', { style: 'font-size:12px' },
@@ -1138,7 +1142,7 @@ async function openSecretsAuditModal(initialProject = null) {
             ids: Array.from(selected),
             mode,
             redeploy,
-          });
+          }, { node: stNode });
           toast(`${r.migratedCount} secret(s) sécurisé(s) sur « ${st.project} »${redeploy ? ' · Redéploiement lancé' : ' (sauvegarde .bak créée)'}`, 'ok');
           await loadAudit();
           if (typeof loadStacksList === 'function') loadStacksList();

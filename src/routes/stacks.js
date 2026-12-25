@@ -56,41 +56,80 @@ module.exports = router => {
     send(200, { templates: stackTemplates.TEMPLATES });
   });
 
-  // Audit & Assistant de protection des secrets (local et agents distants)
+  async function auditLocalStacks() {
+    const dirs = settings.getStacksDirs();
+    const listed = await localStacks.list();
+    const results = [];
+    let totalExposed = 0;
+    const locName = agents.getLocalName();
+    for (const s of listed.stacks || []) {
+      if (s.self || !s.dir || !s.composeFile) continue;
+      try {
+        const realDir = stacksMod.assertSafeDir(s.dir, dirs);
+        const composePath = stacksMod.assertSafeFile(realDir, s.composeFile, dirs);
+        const text = fs.readFileSync(composePath, 'utf8');
+        const findings = stackSecrets.publicFindings(stackSecrets.scanComposeText(text));
+        const hasBak = stackSecrets.hasBackup(realDir);
+        totalExposed += findings.length;
+        results.push({
+          project: s.project,
+          dir: s.dir,
+          composeFile: s.composeFile,
+          status: s.status,
+          exposedCount: findings.length,
+          hasBackup: hasBak,
+          findings,
+          nodeId: 'local',
+          nodeName: locName,
+          readOnly: false,
+        });
+      } catch {}
+    }
+    results.sort((a, b) => b.exposedCount - a.exposedCount || a.project.localeCompare(b.project));
+    return { totalExposed, stacks: results };
+  }
+
+  // Audit & Assistant de protection des secrets (local, agent distant ou tous les serveurs)
   router.get('/api/stacks/secrets-audit', async ({ send, q }) => {
     const node = nodeOf(q);
-    if (node && node !== 'all') {
-      try { return send(200, await agents.call(node, 'stacks.secretsAudit', {}, { timeout: 30000 })); }
-      catch (e) { return failNode(send, e); }
+    if (node === 'all') {
+      const online = agents.listAgents().filter(a => a.online);
+      const [localRes, ...remoteRes] = await Promise.all([
+        auditLocalStacks().catch(() => ({ totalExposed: 0, stacks: [] })),
+        ...online.map(a =>
+          agents.call(a.id, 'stacks.secretsAudit', {}, { timeout: FANOUT_TIMEOUT_MS })
+            .then(r => ({
+              totalExposed: Number(r?.totalExposed) || 0,
+              stacks: (Array.isArray(r?.stacks) ? r.stacks : []).map(s => ({
+                ...s,
+                nodeId: a.id,
+                nodeName: a.name,
+                readOnly: !!a.readOnly,
+              })),
+            }))
+            .catch(() => ({ totalExposed: 0, stacks: [] })),
+        ),
+      ]);
+      const allStacks = [localRes, ...remoteRes].flatMap(r => r.stacks);
+      allStacks.sort((a, b) => b.exposedCount - a.exposedCount || a.project.localeCompare(b.project));
+      const totalExposed = allStacks.reduce((sum, s) => sum + (Number(s.exposedCount) || 0), 0);
+      return send(200, { totalExposed, stacks: allStacks });
     }
-    try {
-      const dirs = settings.getStacksDirs();
-      const listed = await localStacks.list();
-      const results = [];
-      let totalExposed = 0;
-      for (const s of listed.stacks || []) {
-        if (s.self || !s.dir || !s.composeFile) continue;
-        try {
-          const realDir = stacksMod.assertSafeDir(s.dir, dirs);
-          const composePath = stacksMod.assertSafeFile(realDir, s.composeFile, dirs);
-          const text = fs.readFileSync(composePath, 'utf8');
-          const findings = stackSecrets.publicFindings(stackSecrets.scanComposeText(text));
-          const hasBak = stackSecrets.hasBackup(realDir);
-          totalExposed += findings.length;
-          results.push({
-            project: s.project,
-            dir: s.dir,
-            composeFile: s.composeFile,
-            status: s.status,
-            exposedCount: findings.length,
-            hasBackup: hasBak,
-            findings,
-          });
-        } catch {}
-      }
-      results.sort((a, b) => b.exposedCount - a.exposedCount || a.project.localeCompare(b.project));
-      send(200, { totalExposed, stacks: results });
-    } catch (e) { send(502, { error: e.message }); }
+    if (node) {
+      try {
+        const a = agents.getAgent(node);
+        const r = await agents.call(node, 'stacks.secretsAudit', {}, { timeout: 30000 });
+        const stacks = (Array.isArray(r?.stacks) ? r.stacks : []).map(s => ({
+          ...s,
+          nodeId: node,
+          nodeName: a?.name || node,
+          readOnly: !!a?.readOnly,
+        }));
+        return send(200, { totalExposed: Number(r?.totalExposed) || 0, stacks });
+      } catch (e) { return failNode(send, e); }
+    }
+    try { send(200, await auditLocalStacks()); }
+    catch (e) { send(502, { error: e.message }); }
   });
 
   router.post(/^\/api\/stacks\/([^/]+)\/secrets\/preview$/, async ({ send, params: [project], body, q }) => {
