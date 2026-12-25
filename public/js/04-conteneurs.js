@@ -115,7 +115,7 @@ async function checkNow(btn) {
       paintCheckBar();
       if (S.page === 'mises-a-jour' && typeof updateUpdates === 'function') updateUpdates();
     }
-    const poll = setInterval(() => { refreshOverview(true); }, 700);
+    const poll = setInterval(() => { if (!document.hidden) refreshOverview(true); }, 2500);
     try {
       const r = await api('POST', '/api/updates/check', {});
       await refreshOverview();

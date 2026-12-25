@@ -133,9 +133,9 @@ select.input option,select.input optgroup{background-color:var(--bg1);color:var(
 select.input option:checked{background-color:rgba(var(--v-rgb),.22);color:var(--text)}
 .input.code{font-family:var(--mono);letter-spacing:.12em;text-transform:uppercase;text-align:center;font-size:16px}
 
-/* Cartes « verre » */
-.glass{position:relative;background:linear-gradient(180deg,rgba(var(--fg-rgb),.045),rgba(var(--fg-rgb),.015)),rgba(var(--panel-rgb),var(--glass-a));border:1px solid var(--line);
-  border-radius:var(--r3);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 1px 0 rgba(var(--fg-rgb),.04) inset,0 20px 50px -30px rgba(0,0,0,.9)}
+/* Cartes « verre » — optimisées sans backdrop-filter permanent (0% GPU idle) */
+.glass{position:relative;background:linear-gradient(180deg,rgba(var(--fg-rgb),.045),rgba(var(--fg-rgb),.015)),rgba(var(--panel-rgb),max(var(--glass-a),.88));border:1px solid var(--line);
+  border-radius:var(--r3);box-shadow:0 1px 0 rgba(var(--fg-rgb),.04) inset,0 20px 50px -30px rgba(0,0,0,.9)}
 
 /* Connexion */
 .auth{position:relative;z-index:1;height:100%;display:grid;place-items:center;padding:24px;overflow:auto}
@@ -168,7 +168,7 @@ select.input option:checked{background-color:rgba(var(--v-rgb),.22);color:var(--
 /* Disposition générale */
 .shell{position:relative;z-index:1;display:grid;grid-template-columns:240px 1fr;grid-template-rows:minmax(0,1fr);height:100%;transition:grid-template-columns .22s var(--ease)}
 .shell.collapsed{grid-template-columns:68px 1fr}
-.side{display:flex;flex-direction:column;gap:4px;overflow-y:auto;overflow-x:hidden;padding:18px 12px;border-right:1px solid var(--line);background:rgba(var(--bg-rgb),.6);backdrop-filter:blur(20px)}
+.side{display:flex;flex-direction:column;gap:4px;overflow-y:auto;overflow-x:hidden;padding:18px 12px;border-right:1px solid var(--line);background:rgba(var(--bg-rgb),.92)}
 .side-toggle{margin-left:auto;width:26px;height:26px;border-radius:8px;color:var(--text3)}
 .side-toggle .i{width:14px;height:14px;transform:rotate(180deg);transition:transform .2s var(--ease)}
 .shell.collapsed .side-toggle .i{transform:none}
@@ -257,7 +257,7 @@ html[data-mode=light] .ver-badge{background:rgba(0,0,0,.04)}
 .dot{width:9px;height:9px;border-radius:50%;flex:none;background:var(--text3);position:relative}
 /* Témoin « en marche » : battement discret (anneau à 35 % au plus, lent), pour ne pas éblouir. */
 .dot.running{background:var(--ok);box-shadow:0 0 0 3px rgba(52,211,153,.10)}
-.dot.running::after{content:"";position:absolute;inset:-3px;border-radius:50%;border:1px solid var(--ok);animation:ping 3.2s ease-out infinite}
+.dot.running::after{content:"";position:absolute;inset:-3px;border-radius:50%;border:1px solid rgba(var(--ok-rgb,34,197,94),.35)}
 .dot.exited,.dot.dead{background:var(--err);box-shadow:0 0 0 3px rgba(248,113,113,.12)}
 .dot.paused,.dot.restarting,.dot.created{background:var(--warn);box-shadow:0 0 0 3px rgba(251,191,36,.12)}
 .dot.unhealthy{background:var(--err)}
@@ -341,7 +341,7 @@ html[data-mode=light] .ver-badge{background:rgba(0,0,0,.04)}
 /* Vue tableau */
 .table{border-radius:var(--r2);overflow:clip}  /* « clip » et non « hidden » : l’en-tête peut rester collé en haut pendant le défilement */
 .thead,.trow{display:grid;grid-template-columns:34px minmax(105px,.75fr) minmax(200px,1.6fr) minmax(90px,.7fr) minmax(160px,1.4fr) 64px 80px minmax(110px,.85fr) 108px minmax(130px,1fr) 38px;align-items:center;gap:12px;padding:0 16px}
-.thead{position:sticky;top:0;z-index:2;height:42px;background:rgba(var(--panel-rgb),.92);backdrop-filter:blur(12px);border-bottom:1px solid var(--line2)}
+.thead{position:sticky;top:0;z-index:2;height:42px;background:rgba(var(--panel-rgb),.96);border-bottom:1px solid var(--line2)}
 .th{display:inline-flex;align-items:center;gap:4px;height:28px;font-size:11px;font-weight:650;text-transform:uppercase;letter-spacing:.06em;color:var(--text3);transition:color .15s}
 .th:hover{color:var(--text)}
 .th.on{color:var(--text)}
@@ -799,9 +799,8 @@ code.secret{font-size:12.5px;color:var(--text);background:rgba(var(--fg-rgb),.06
 :root[data-anim="aucune"] body::before,:root[data-anim="aucune"] body::after{display:none}
 :root[data-anim="halo"] body::before{animation:bg-breathe 14s ease-in-out infinite alternate}
 @keyframes bg-breathe{from{opacity:.7;transform:translate3d(0,0,0) scale(1)}to{opacity:1;transform:translate3d(2%,1.5%,0) scale(1.07)}}
-:root[data-anim="aurore"] body::before{inset:-30%;height:auto;filter:blur(40px);
-  background:radial-gradient(30% 35% at 25% 30%,rgba(var(--v-rgb),.30),transparent 70%),radial-gradient(28% 32% at 72% 22%,rgba(var(--c-rgb),.22),transparent 70%),radial-gradient(35% 30% at 55% 72%,rgba(var(--v-rgb),.16),transparent 70%);
-  animation:bg-aurora 40s ease-in-out infinite alternate}
+:root[data-anim="aurore"] body::before{inset:-30%;height:auto;
+  background:radial-gradient(30% 35% at 25% 30%,rgba(var(--v-rgb),.26),transparent 70%),radial-gradient(28% 32% at 72% 22%,rgba(var(--c-rgb),.18),transparent 70%),radial-gradient(35% 30% at 55% 72%,rgba(var(--v-rgb),.14),transparent 70%)}
 @keyframes bg-aurora{0%{transform:translate3d(-4%,-2%,0) rotate(0deg)}50%{transform:translate3d(3%,2%,0) rotate(8deg)}100%{transform:translate3d(-2%,4%,0) rotate(-6deg)}}
 :root[data-anim="vagues"] body::before{inset:-60%;height:auto;
   background:repeating-linear-gradient(90deg,transparent 0,rgba(var(--v-rgb),.08) 80px,transparent 170px,rgba(var(--c-rgb),.06) 250px,transparent 340px);
