@@ -113,7 +113,11 @@ function sanitizeRemoteContainer(c, { nodeId, nodeName, readOnly, nodeCpus, node
 db.auto = Object.assign(Object.create(null), db.auto || {});
 const summary = c => {
   const name = core.nameOf(c);
-  const out = core.formatSummary(c, { check: db.checks[name] || null, auto: !!db.auto[name], selfLabels: [SELF_LABEL] });
+  let chk = db.checks[name] || null;
+  if (chk && chk.state === 'update' && chk.imageId && chk.imageId !== c.ImageID) {
+    chk = { ...chk, state: 'uptodate' };
+  }
+  const out = core.formatSummary(c, { check: chk, auto: !!db.auto[name], selfLabels: [SELF_LABEL] });
   out.pin = pins.getPin(name, 'local');
   const cveSum = cve.summaryFor(c.ImageID);
   if (cveSum) out.cve = cveSum;
@@ -123,8 +127,12 @@ const summary = c => {
 async function fetchLocalOverview() {
   const [list, info] = await Promise.all([docker.containers(), docker.info()]);
   const st = checks.status();
+  const selfUpdating = list.some(c => c.Labels?.['dockage.self.updater'] && c.State === 'running');
+  const visibleList = selfUpdating
+    ? list.filter(c => !(core.nameOf(c).endsWith(core.BACKUP_SUFFIX) && core.isSelfLabels(c.Labels, [SELF_LABEL])))
+    : list;
   const host = { name: info.Name, version: info.ServerVersion, os: info.OperatingSystem, cpus: info.NCPU, mem: info.MemTotal, images: info.Images };
-  const containers = list.map(summary).sort((a, b) => a.name.localeCompare(b.name));
+  const containers = visibleList.map(summary).sort((a, b) => a.name.localeCompare(b.name));
   return {
     host,
     containers,
@@ -299,11 +307,12 @@ module.exports = router => {
   router.get('/api/self', async ({ send }) => {
     let imageAge = null, dir = null, updateAvailable = false, checkedAt = 0;
     try {
-      const me = (await docker.containers()).find(c => c.Labels?.[SELF_LABEL]);
+      const me = core.findSelfContainer(await docker.containers(), [SELF_LABEL]);
       if (me) {
         const chk = db.checks?.[core.nameOf(me)];
         if (chk) {
-          updateAvailable = chk.state === 'update';
+          const sameImage = !chk.imageId || chk.imageId === me.ImageID;
+          updateAvailable = chk.state === 'update' && sameImage;
           checkedAt = chk.at || 0;
         }
         const wd = me.Labels['com.docker.compose.project.working_dir'];

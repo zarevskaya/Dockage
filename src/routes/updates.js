@@ -260,7 +260,7 @@ module.exports = router => {
       if (listNow.some(c => c.Labels?.['dockage.self.updater'] && c.State === 'running')) {
         return send(409, { error: 'Une auto-mise à jour de Dockage est déjà en cours' });
       }
-      const me = listNow.find(c => c.Labels?.[SELF_LABEL]);
+      const me = core.findSelfContainer(listNow, [SELF_LABEL]);
       if (!me) return send(409, { error: 'Conteneur Dockage introuvable (étiquette dockage.self absente)' });
       const meInfo = await docker.inspect(me.Id);
       const ref = String(meInfo.Config?.Image || '').trim();
@@ -321,7 +321,14 @@ module.exports = router => {
         },
       };
       const created = await docker.create(helperName, helperBody);
-      db.pendingSelfUpdate = { name: core.nameOf(me), from: meInfo.Image, to: pulled.Id, at: Date.now() };
+      const sessSnap = require('../sessions').snapshot(ctx.sid);
+      db.pendingSelfUpdate = {
+        name: core.nameOf(me),
+        from: meInfo.Image,
+        to: pulled.Id,
+        at: Date.now(),
+        ...(sessSnap ? { session: sessSnap } : {}),
+      };
       save();
       await docker.start(created.Id);
       audit(req, 'auto-mise à jour de Dockage lancée', `${meInfo.Image.slice(7, 19)} → ${pulled.Id.slice(7, 19)}`, 'ok');

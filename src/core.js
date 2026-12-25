@@ -59,6 +59,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const nameOf = c => (c.Names?.[0] || '').replace(/^\//, '');
 const healthOf = status => /\((healthy|unhealthy|health: starting)\)/.exec(status || '')?.[1]?.replace('health: ', '') || null;
 const isSelfLabels = (L, labels = SELF_LABELS) => !!(L && labels.some(k => L[k]));
+const findSelfContainer = (list, labels = [SELF_LABEL]) => {
+  const candidates = (Array.isArray(list) ? list : [])
+    .filter(c => isSelfLabels(c.Labels, labels) && !nameOf(c).endsWith(BACKUP_SUFFIX));
+  return candidates.find(c => c.State === 'running') || candidates[0] || null;
+};
 
 function blocker(info, {
   selfLabels = [SELF_LABEL],
@@ -167,7 +172,7 @@ async function pruneUnusedImages(ids, replacedMap = {}) {
 
 async function checkOne(info, cache = new Map(), { missingMsg = 'image introuvable sur le NAS' } = {}) {
   const ref = info.Config?.Image || '';
-  const out = { ref, at: Date.now() };
+  const out = { ref, at: Date.now(), imageId: info.Image || null };
   if (/^sha256:/.test(ref)) return { ...out, state: 'error', error: 'conteneur créé à partir d’un identifiant d’image' };
   if (ref.includes('@')) return { ...out, state: 'pinned' };
   let img;
@@ -203,6 +208,7 @@ function createCheckRunner({ getChecks, setCheck, deleteCheck, onDone, selfLabel
         await Promise.all(Array.from({ length: 4 }, async () => {
           for (let c; (c = queue.shift());) {
             const name = nameOf(c);
+            if (name.endsWith(BACKUP_SUFFIX)) { state.done++; continue; }
             state.current = name;
             seen.add(name);
             const isSelf = isSelfLabels(c.Labels, selfLabels);
@@ -525,6 +531,7 @@ module.exports = {
   nameOf,
   healthOf,
   isSelfLabels,
+  findSelfContainer,
   blocker,
   formatSummary,
   formatInspect,

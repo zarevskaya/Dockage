@@ -149,13 +149,17 @@ server.listen(PORT, async () => {
   try {
     const v = await docker.version(); console.log(`  Docker ${v.Version} joignable`);
     const list = await docker.containers();
-    // Si une auto-mise à jour vient d'aboutir, marque immédiatement Dockage « à jour » sans attendre le 1er check (20 s).
+    // Si une auto-mise à jour vient d'aboutir, marque immédiatement Dockage « à jour » sans attendre le 1er check (20 s)
+    // et restaure la session qui vient de valider mot de passe + 2FA (bornée à 5 min).
     const { db, save } = require('./store');
     if (db.pendingSelfUpdate && typeof db.pendingSelfUpdate === 'object') {
-      const me = list.find(c => c.Labels?.['dockage.self']);
+      const me = require('./core').findSelfContainer(list, ['dockage.self']);
       const target = db.pendingSelfUpdate;
       if (me && me.ImageID === target.to) {
         require('./checks').markUpdated(target.name || (me.Names?.[0] || '').replace(/^\//, ''));
+      }
+      if (target.session && Date.now() - (Number(target.at) || 0) <= 5 * 60 * 1000) {
+        sessions.restore(target.session);
       }
       delete db.pendingSelfUpdate;
       save();

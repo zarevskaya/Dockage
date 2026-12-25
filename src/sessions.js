@@ -34,6 +34,19 @@ function token(req) {
 const authed = req => !expired(sessions.get(token(req)));
 const alive = sid => !!sid && !expired(sessions.get(sid));
 const touch = sid => { const s = sessions.get(sid); if (s && !expired(s)) s.seen = Date.now(); };
+const snapshot = sid => {
+  const s = sessions.get(sid);
+  if (!s || expired(s)) return null;
+  return { sid, at: s.at, seen: s.seen, device: s.device || null };
+};
+const restore = snap => {
+  if (!snap || typeof snap.sid !== 'string' || !/^[a-f0-9]{64}$/.test(snap.sid)) return false;
+  const now = Date.now();
+  const s = { at: Number(snap.at) || now, seen: now, device: snap.device || null };
+  if (expired(s, now)) return false;
+  sessions.set(snap.sid, s);
+  return true;
+};
 
 // Ouvre une session ; renvoie l'en-tête Set-Cookie.
 // device : empreinte de l'appareil (voir devices.js), pour pouvoir le déconnecter quand on l'oublie.
@@ -99,4 +112,4 @@ setInterval(() => {
   for (const [ip, f] of fails) if (f.until < now) fails.delete(ip);
 }, 20000).unref();
 
-module.exports = { token, authed, alive, touch, start, end, endOthers, endDevices, onEnd, clearCookie, staleCookie, limiter };
+module.exports = { token, authed, alive, touch, snapshot, restore, start, end, endOthers, endDevices, onEnd, clearCookie, staleCookie, limiter };
