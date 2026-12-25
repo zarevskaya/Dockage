@@ -3,9 +3,101 @@
 function renderCleanup() {
   const page = $('#page');
   const box = h('div', h('div.skel', { style: 'height:200px' }));
-  page.append(h('div.page', pageHead('Nettoyage', 'Anciennes images qu’aucun conteneur n’utilise, même arrêté. Les supprimer libère de la place sans rien casser.'), h('div#cltabs'), box));
+  const cacheBtn = h('button.btn', {
+    type: 'button',
+    onclick: async e => {
+      if (!await confirmBox({ title: 'Nettoyer le cache de build ?', text: 'Supprime les caches intermédiaires docker build inutilisés.', ok: 'Nettoyer', danger: true })) return;
+      await busy(e.currentTarget, async () => {
+        try {
+          const r = await api('POST', '/api/images/build-cache/prune', { all: false });
+          toast(`Cache de build nettoyé · ${bytes(r.reclaimed || 0)} libérés`, 'ok');
+        } catch (err) { toast(err.message, 'err'); }
+      });
+    },
+  }, icon('broom'), 'Cache build');
+  const pullBtn = h('button.btn.primary', {
+    type: 'button',
+    onclick: () => openPullImageModal(box),
+  }, icon('arrow-down'), 'Pull image');
+  const allImgsBtn = h('button.btn.ghost', {
+    type: 'button',
+    onclick: () => openAllImagesModal(box),
+  }, icon('box'), 'Toutes les images');
+  page.append(h('div.page',
+    pageHead('Nettoyage', 'Anciennes images qu’aucun conteneur n’utilise, même arrêté. Les supprimer libère de la place sans rien casser.', allImgsBtn, cacheBtn, pullBtn),
+    h('div#cltabs'),
+    box));
   paintNodeTabs('#cltabs');
   loadCleanup(box);
+}
+
+async function openAllImagesModal(cleanupBox) {
+  const body = h('div', h('div.skel', { style: 'height:120px' }));
+  const close = () => ov.remove();
+  const ov = h('div.overlay', { onclick: e => { if (e.target === ov) close(); } },
+    h('div.modal.glass', { style: 'max-width:760px;width:95vw' },
+      h('h3', 'Toutes les images Docker'),
+      body,
+      h('div.modal-actions', h('button.btn.ghost', { type: 'button', onclick: close }, 'Fermer'))));
+  document.body.append(ov);
+
+  const load = async () => {
+    let imgs;
+    try { imgs = await api('GET', '/api/images'); } catch (e) { fill(body, h('p.error', e.message)); return; }
+    if (!Array.isArray(imgs) || !imgs.length) { fill(body, h('p.faint', 'Aucune image présente.')); return; }
+    fill(body, h('div', { style: 'max-height:60vh;overflow:auto' }, imgs.map(i => {
+      const label = i.tags?.length ? i.tags.join(', ') : i.id.slice(7, 19);
+      const del = h('button.ib.halt', {
+        type: 'button',
+        disabled: !!i.inUse || !!i.readOnly,
+        title: i.inUse ? 'Image utilisée par un conteneur' : 'Supprimer cette image',
+        onclick: async () => {
+          if (!await confirmBox({ title: 'Supprimer cette image ?', text: label, ok: 'Supprimer', danger: true })) return;
+          try {
+            await api('DELETE', `/api/images/${encodeURIComponent(i.id)}`, undefined, { node: i.nodeId || S.node });
+            toast(`Image supprimée : ${label}`, 'ok');
+            load();
+            loadCleanup(cleanupBox);
+          } catch (e) { toast(e.message, 'err'); }
+        },
+      }, icon('trash'));
+      return h('div.imgrow',
+        h('div.name',
+          h('div.mono', label),
+          h('div.faint', { style: 'font-size:12px' },
+            i.inUse ? `Utilisée par : ${(i.containers || []).join(', ')}` : 'Inutilisée',
+            S.node === 'all' && i.nodeName ? ` · ${i.nodeName}` : '')),
+        h('span.size', bytes(i.size || 0)),
+        del);
+    })));
+  };
+  load();
+}
+
+function openPullImageModal(box) {
+  const input = h('input.input.mono', { placeholder: 'ex. nginx:latest ou ghcr.io/org/app:1.0' });
+  const close = () => ov.remove();
+  const submit = async () => {
+    const ref = input.value.trim();
+    if (!ref) { toast('Indiquez une référence d’image.', 'err'); return; }
+    await busy(goBtn, async () => {
+      try {
+        await api('POST', '/api/images/pull', { ref });
+        toast(`Image téléchargée : ${ref}`, 'ok');
+        close();
+        loadCleanup(box);
+      } catch (e) { toast(e.message, 'err'); }
+    });
+  };
+  const goBtn = h('button.btn.primary', { type: 'button', onclick: submit }, icon('arrow-down'), 'Télécharger');
+  const ov = h('div.overlay', { onclick: e => { if (e.target === ov) close(); } },
+    h('div.modal.glass',
+      h('h3', 'Télécharger une image Docker'),
+      h('p.faint', 'Tire une image depuis le registre configuré (Docker Hub, GHCR, registre privé…).'),
+      h('div.field', h('label', 'Image & tag'), input),
+      h('div.modal-actions', h('button.btn.ghost', { type: 'button', onclick: close }, 'Annuler'), goBtn)));
+  document.body.append(ov);
+  input.focus();
 }
 
 async function loadCleanup(box) {

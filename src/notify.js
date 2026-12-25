@@ -12,9 +12,9 @@ const secrets = require('./secrets');
 const { sendMail, validAddress } = require('./smtp');
 const { resolveTarget, pinnedLookup } = require('./net');
 
-const EVENTS = ['login', 'blocked', 'available', 'updates', 'interrupted', 'disks', 'cve'];
+const EVENTS = ['login', 'blocked', 'available', 'updates', 'interrupted', 'disks', 'cve', 'health', 'agentOffline'];
 const SECURITY = ['auto', 'tls', 'starttls', 'none'];   // auto : TLS ou STARTTLS, détecté à l'envoi
-const DEFAULT_EVENTS = { login: true, blocked: true, available: true, updates: true, interrupted: true, disks: true, cve: true };
+const DEFAULT_EVENTS = { login: true, blocked: true, available: true, updates: true, interrupted: true, disks: true, cve: true, health: true, agentOffline: true };
 
 const cfg = () => db.notify || {};
 const events = () => ({ ...DEFAULT_EVENTS, ...(cfg().events || {}) });

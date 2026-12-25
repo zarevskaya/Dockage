@@ -52,8 +52,13 @@ module.exports = router => {
     send(200, { templates: stackTemplates.TEMPLATES });
   });
 
-  // Audit & Assistant de protection des secrets (stacks locales montées dans STACKS_DIRS)
-  router.get('/api/stacks/secrets-audit', async ({ send }) => {
+  // Audit & Assistant de protection des secrets (local et agents distants)
+  router.get('/api/stacks/secrets-audit', async ({ send, q }) => {
+    const node = nodeOf(q);
+    if (node && node !== 'all') {
+      try { return send(200, await agents.call(node, 'stacks.secretsAudit', {}, { timeout: 30000 })); }
+      catch (e) { return failNode(send, e); }
+    }
     try {
       const dirs = settings.getStacksDirs();
       const listed = await localStacks.list();
@@ -84,9 +89,14 @@ module.exports = router => {
     } catch (e) { send(502, { error: e.message }); }
   });
 
-  router.post(/^\/api\/stacks\/([^/]+)\/secrets\/preview$/, async ({ send, params: [project], body }) => {
+  router.post(/^\/api\/stacks\/([^/]+)\/secrets\/preview$/, async ({ send, params: [project], body, q }) => {
     const clean = String(project || '');
     if (!stacksMod.PROJECT_RE.test(clean)) return send(400, { error: 'Nom de stack invalide' });
+    const node = nodeOf(q);
+    if (node) {
+      try { return send(200, await agents.call(node, 'stacks.secretsPreview', { project: clean, ids: body.ids, mode: body.mode })); }
+      catch (e) { return failNode(send, e); }
+    }
     try {
       const dirs = settings.getStacksDirs();
       const s = await localStacks.get(clean);
@@ -115,9 +125,18 @@ module.exports = router => {
     } catch (e) { send(e.status || 400, { error: e.message }); }
   });
 
-  router.post(/^\/api\/stacks\/([^/]+)\/secrets\/apply$/, async ({ req, send, params: [project], body }) => {
+  router.post(/^\/api\/stacks\/([^/]+)\/secrets\/apply$/, async ({ req, send, params: [project], body, q }) => {
     const clean = String(project || '');
     if (!stacksMod.PROJECT_RE.test(clean)) return send(400, { error: 'Nom de stack invalide' });
+    const node = nodeOf(q);
+    if (node) {
+      try {
+        const a = agents.getAgent(node);
+        const res = await agents.call(node, 'stacks.secretsApply', { project: clean, ids: body.ids, mode: body.mode, redeploy: !!body.redeploy }, { timeout: 60000 });
+        audit(req, 'secrets protégés', `[${a?.name || node}] ${clean} (${res?.migratedCount || 0} secret(s))`, 'ok');
+        return send(200, res);
+      } catch (e) { return failNode(send, e); }
+    }
     try {
       const dirs = settings.getStacksDirs();
       const s = await localStacks.get(clean);
@@ -137,9 +156,18 @@ module.exports = router => {
     } catch (e) { send(e.status || 400, { error: e.message }); }
   });
 
-  router.post(/^\/api\/stacks\/([^/]+)\/secrets\/restore$/, async ({ req, send, params: [project] }) => {
+  router.post(/^\/api\/stacks\/([^/]+)\/secrets\/restore$/, async ({ req, send, params: [project], q }) => {
     const clean = String(project || '');
     if (!stacksMod.PROJECT_RE.test(clean)) return send(400, { error: 'Nom de stack invalide' });
+    const node = nodeOf(q);
+    if (node) {
+      try {
+        const a = agents.getAgent(node);
+        const res = await agents.call(node, 'stacks.secretsRestore', { project: clean });
+        audit(req, 'sauvegarde secrets restaurée', `[${a?.name || node}] ${clean}`, 'ok');
+        return send(200, res);
+      } catch (e) { return failNode(send, e); }
+    }
     try {
       const dirs = settings.getStacksDirs();
       const s = await localStacks.get(clean);
@@ -163,6 +191,41 @@ module.exports = router => {
       });
       send(200, r);
     } catch (e) { send(e.status || 400, { error: e.message }); }
+  });
+
+  router.post('/api/stacks/from-run', ({ send, body }) => {
+    try {
+      const { convertDockerRun } = require('../docker-run');
+      send(200, convertDockerRun(body.command));
+    } catch (e) { send(e.status || 400, { error: e.message }); }
+  });
+
+  router.get('/api/stacks/git-sync', ({ send }) => {
+    send(200, { list: require('../git-sync').list() });
+  });
+
+  router.post('/api/stacks/git-sync', ({ req, send, body }) => {
+    try {
+      const entry = require('../git-sync').upsert(body);
+      audit(req, 'synchro Git configurée', `${entry.project} (${entry.intervalMinutes} min)`, 'ok');
+      send(200, { entry });
+    } catch (e) { send(e.status || 400, { error: e.message }); }
+  });
+
+  router.delete(/^\/api\/stacks\/git-sync\/([^/]+)$/, ({ req, send, params: [project] }) => {
+    const ok = require('../git-sync').remove(project);
+    if (!ok) return send(404, { error: 'Synchro Git introuvable' });
+    audit(req, 'synchro Git supprimée', project, 'ok');
+    send(200, {});
+  });
+
+  router.post('/api/stacks/git-sync/now', async ({ req, send, body }) => {
+    const gs = require('../git-sync');
+    const entry = gs.list().find(x => x.project === body.project);
+    if (!entry) return send(404, { error: 'Synchro Git introuvable' });
+    const r = await gs.syncOne(entry);
+    audit(req, 'synchro Git lancée', `${entry.project} : ${r.ok ? (r.changed ? 'mis à jour' : 'inchangé') : r.error}`, r.ok ? 'ok' : 'err');
+    send(r.ok ? 200 : 502, r);
   });
 
   router.get('/api/stacks', async ({ send, q }) => {

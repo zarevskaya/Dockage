@@ -155,6 +155,58 @@ module.exports = router => {
     } catch (e) { fail(send, e); }
   });
 
+  router.get(/^\/api\/networks\/([a-f0-9]{12,64})$/, async ({ send, params: [id], q }) => {
+    const node = nodeOf(q);
+    if (node) {
+      try { return send(200, await agents.call(node, 'networks.inspect', { id })); }
+      catch (e) { return failNode(send, e); }
+    }
+    try { send(200, await docker.inspectNetwork(id)); } catch (e) { fail(send, e); }
+  });
+
+  router.post(/^\/api\/networks\/([a-f0-9]{12,64})\/connect$/, async ({ req, send, params: [id], body, q }) => {
+    const containerId = String(body.containerId || '').trim();
+    if (!core.ID_RE.test(containerId) && !core.NAME_RE.test(containerId)) {
+      return send(400, { error: 'Identifiant ou nom de conteneur invalide' });
+    }
+    const node = nodeOf(q);
+    if (node) {
+      try {
+        const a = agents.getAgent(node);
+        await agents.call(node, 'networks.connect', { netId: id, containerId });
+        audit(req, 'conteneur connecté au réseau', `[${a?.name || node}] ${containerId.slice(0, 12)} → ${id.slice(0, 12)}`, 'ok');
+        return send(200, {});
+      } catch (e) { return failNode(send, e); }
+    }
+    try {
+      await docker.connect(id, containerId, {});
+      audit(req, 'conteneur connecté au réseau', `${containerId.slice(0, 12)} → ${id.slice(0, 12)}`, 'ok');
+      send(200, {});
+    } catch (e) { fail(send, e); }
+  });
+
+  router.post(/^\/api\/networks\/([a-f0-9]{12,64})\/disconnect$/, async ({ req, send, params: [id], body, q }) => {
+    const containerId = String(body.containerId || '').trim();
+    if (!core.ID_RE.test(containerId) && !core.NAME_RE.test(containerId)) {
+      return send(400, { error: 'Identifiant ou nom de conteneur invalide' });
+    }
+    const force = !!body.force;
+    const node = nodeOf(q);
+    if (node) {
+      try {
+        const a = agents.getAgent(node);
+        await agents.call(node, 'networks.disconnect', { netId: id, containerId, force });
+        audit(req, 'conteneur déconnecté du réseau', `[${a?.name || node}] ${containerId.slice(0, 12)} ← ${id.slice(0, 12)}`, 'ok');
+        return send(200, {});
+      } catch (e) { return failNode(send, e); }
+    }
+    try {
+      await docker.disconnect(id, containerId, force);
+      audit(req, 'conteneur déconnecté du réseau', `${containerId.slice(0, 12)} ← ${id.slice(0, 12)}`, 'ok');
+      send(200, {});
+    } catch (e) { fail(send, e); }
+  });
+
   router.delete(/^\/api\/networks\/([a-f0-9]{12,64})$/, async ({ req, send, params: [id], q }) => {
     const node = nodeOf(q);
     if (node) {
@@ -236,6 +288,15 @@ module.exports = router => {
       audit(req, 'volume créé', `${name} (${driver})`, 'ok');
       send(200, { name: r?.Name || name });
     } catch (e) { fail(send, e); }
+  });
+
+  router.get(/^\/api\/volumes\/([A-Za-z0-9][A-Za-z0-9_.-]{0,127})$/, async ({ send, params: [name], q }) => {
+    const node = nodeOf(q);
+    if (node) {
+      try { return send(200, await agents.call(node, 'volumes.inspect', { name })); }
+      catch (e) { return failNode(send, e); }
+    }
+    try { send(200, await docker.inspectVolume(name)); } catch (e) { fail(send, e); }
   });
 
   router.delete(/^\/api\/volumes\/([A-Za-z0-9][A-Za-z0-9_.-]{0,127})$/, async ({ req, send, params: [name], q }) => {

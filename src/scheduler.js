@@ -8,6 +8,7 @@ const checks = require('./checks');
 const jobs = require('./jobs');
 const agents = require('./agents');
 const cve = require('./cve');
+const pins = require('./pins');
 const docker = require('./docker');
 const core = require('./core');
 const { db, record } = require('./store');
@@ -28,8 +29,10 @@ async function nightly() {
         for (const c of await docker.containers()) imgByName[core.nameOf(c)] = c.ImageID;
       } catch {}
     }
-    const todo = [], waiting = [], cveUrgent = [];
+    const todo = [], waiting = [], cveUrgent = [], pinned = [];
     for (const [name, c] of auto) {
+      const blocked = pins.isAutoUpdateBlocked(name, c, 'local');
+      if (blocked) { pinned.push(`${name} (${blocked})`); continue; }
       if (ripe(c, delay)) {
         todo.push(name);
       } else if (imgByName && cve.shouldBypassDelay(imgByName[name])) {
@@ -39,11 +42,39 @@ async function nightly() {
         waiting.push(name);
       }
     }
+    if (pinned.length) record('mises à jour automatiques ignorées (épinglage)', pinned.join(', '));
     if (waiting.length) record(`mises à jour automatiques en attente (délai de prudence : ${delay} j)`, waiting.join(', '));
     if (cveUrgent.length) record('mises à jour automatiques prioritaires (CVE : délai de prudence ignoré)', cveUrgent.join(', '));
     if (todo.length) record('mises à jour automatiques', todo.join(', '));
     for (const name of todo) jobs.queueUpdate(name, { by: 'automatique' });
   } catch (e) { record('mises à jour automatiques impossibles', e.message, '', 'err'); }
+
+  // Agents distants : mises à jour automatiques nocturnes pour les conteneurs marqués dans db.autoAgents
+  const autoAgents = db.autoAgents && typeof db.autoAgents === 'object' ? db.autoAgents : {};
+  const delay = settings.get().autoDelay;
+  for (const a of agents.listAgents().filter(x => x.online && !x.readOnly)) {
+    const map = autoAgents[a.id];
+    if (!map || typeof map !== 'object') continue;
+    const enabledNames = Object.keys(map).filter(k => map[k]);
+    if (!enabledNames.length) continue;
+    try {
+      const ov = await agents.call(a.id, 'overview', {}, { timeout: 15000 });
+      const list = Array.isArray(ov?.containers) ? ov.containers : [];
+      const toRun = [];
+      for (const c of list) {
+        if (!c || c.self || !map[c.name] || c.check?.state !== 'update') continue;
+        const blocked = pins.isAutoUpdateBlocked(c.name, c.check, a.id);
+        if (blocked) continue;
+        if (ripe(c.check, delay)) toRun.push(c.name);
+      }
+      if (toRun.length) {
+        await agents.call(a.id, 'updates.all', { names: toRun });
+        record(`mises à jour automatiques [${a.name}]`, toRun.join(', '));
+      }
+    } catch (e) {
+      record(`mises à jour automatiques impossibles [${a.name}]`, e.message, '', 'err');
+    }
+  }
 }
 
 // Prochaine occurrence de l'heure h:m (heure locale du conteneur : variable TZ).

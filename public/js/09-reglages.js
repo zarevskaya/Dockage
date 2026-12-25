@@ -41,11 +41,13 @@ function settingsSecurity(body) {
   settingsAccountPassword(body);
   body.append(
     h('div.card.glass#card2fa', h('h3', icon('lock'), 'Double authentification'), h('div.skel', { style: 'height:60px' })),
+    h('div.card.glass#cardpasskeys', h('h3', icon('key'), 'Passkeys (WebAuthn)'), h('div.skel', { style: 'height:40px' })),
     h('div.card.glass#carddevices', h('h3', icon('user'), 'Appareils reconnus'), h('div.skel', { style: 'height:60px' })),
     h('div.card.glass', h('h3', icon('shield'), 'Connexion'),
       h('p', unsafeHttp() ? h('span.chip.warn', 'Connexion non chiffrée (HTTP)') : h('span.chip.ok', icon('check'), 'Connexion chiffrée')),
       h('p', 'Dockage pilote Docker, donc tout le NAS : n’ouvrez jamais son port vers Internet. Depuis l’extérieur, passez par votre VPN, ou par votre reverse proxy HTTPS (DOMAIN dans .env).')));
   paint2fa();
+  paintPasskeys();
   paintDevices();
 }
 
@@ -339,15 +341,164 @@ async function paintStacksDirsSettings() {
 
 function settingsDockage(body) {
   body.append(
+    h('div.card.glass#cardlang'),
     h('div.card.glass', h('h3', icon('update'), 'Version de Dockage'), h('div#selfinfo', h('div.skel', { style: 'height:40px' }))),
+    h('div.card.glass#cardtokens', h('h3', icon('key'), 'Jetons API (PAT)'), h('div.skel', { style: 'height:40px' })),
+    h('div.card.glass#cardwebhooks', h('h3', icon('bolt'), 'Webhooks GitOps'), h('div.skel', { style: 'height:40px' })),
     h('div.card.glass#cardstacksdirs'),
     h('div.card.glass#cardportable'),
     h('div.card.glass#cardbackups', h('h3', icon('layers'), 'Sauvegardes des réglages'), h('div.skel', { style: 'height:60px' })),
   );
+  paintLangSettings();
   paintSelf();
+  paintTokensSettings();
+  paintWebhooksSettings();
   paintStacksDirsSettings();
   paintPortableBackup();
   paintBackups();
+}
+
+function paintLangSettings() {
+  const card = $('#cardlang'); if (!card) return;
+  const cur = getDockageLang();
+  const seg = h('div.seg',
+    h('button' + (cur === 'fr' ? '.on' : ''), { type: 'button', onclick: () => { setDockageLang('fr'); toast('Langue : Français', 'ok'); paintLangSettings(); } }, 'Français'),
+    h('button' + (cur === 'en' ? '.on' : ''), { type: 'button', onclick: () => { setDockageLang('en'); toast('Language: English', 'ok'); paintLangSettings(); } }, 'English'));
+  fill(card,
+    h('h3', icon('sparkles'), tr('Langue de l’interface', 'Interface language')),
+    h('p.faint', tr('Préférence enregistrée dans ce navigateur.', 'Preference saved in this browser.')),
+    seg);
+}
+
+async function paintTokensSettings() {
+  const card = $('#cardtokens'); if (!card) return;
+  let data;
+  try { data = await api('GET', '/api/tokens'); } catch (e) { fill(card, h('h3', icon('key'), 'Jetons API (PAT)'), h('p.error', e.message)); return; }
+  const list = data.tokens || [];
+  const nameIn = h('input.input', { placeholder: 'ex. Home Assistant, CI/CD…' });
+  const pwIn = h('input.input', { type: 'password', placeholder: 'Mot de passe Dockage', autocomplete: 'current-password' });
+  const outBox = h('div');
+  const createBtn = h('button.btn.primary', {
+    type: 'button',
+    onclick: () => busy(createBtn, async () => {
+      try {
+        const r = await api('POST', '/api/tokens', { name: nameIn.value.trim(), password: pwIn.value });
+        nameIn.value = ''; pwIn.value = '';
+        fill(outBox, h('div.callout', h('b', 'Copiez ce jeton maintenant (affiché une seule fois) : '), h('code.mono', r.token)));
+        paintTokensSettings();
+      } catch (e) { toast(e.message, 'err'); }
+    }),
+  }, icon('plus'), 'Créer');
+  fill(card,
+    h('h3', icon('key'), 'Jetons API (PAT)'),
+    h('p.faint', 'Permet de piloter Dockage via l’en-tête Authorization: Bearer dk_… (scripts, Home Assistant, CI/CD).'),
+    outBox,
+    list.length ? h('div', { style: 'margin:10px 0' }, list.map(t =>
+      h('div.devrow',
+        h('div.devmain', h('b', t.name), h('span.mono.faint', ' · ' + t.prefix)),
+        h('button.btn.sm.danger', {
+          type: 'button',
+          onclick: async () => {
+            if (!await confirmBox({ title: 'Révoquer ce jeton ?', text: t.name, ok: 'Révoquer', danger: true })) return;
+            await api('DELETE', `/api/tokens/${t.id}`).catch(e => toast(e.message, 'err'));
+            paintTokensSettings();
+          },
+        }, 'Révoquer')))) : h('p.faint', 'Aucun jeton actif.'),
+    h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:10px' }, nameIn, pwIn, createBtn));
+}
+
+async function paintWebhooksSettings() {
+  const card = $('#cardwebhooks'); if (!card) return;
+  let data;
+  try { data = await api('GET', '/api/webhooks'); } catch (e) { fill(card, h('h3', icon('bolt'), 'Webhooks GitOps'), h('p.error', e.message)); return; }
+  const list = data.webhooks || [];
+  const nameIn = h('input.input', { placeholder: 'Nom (ex. Deploy site)' });
+  const projIn = h('input.input.mono', { placeholder: 'Nom de la stack' });
+  const outBox = h('div');
+  const createBtn = h('button.btn.primary', {
+    type: 'button',
+    onclick: () => busy(createBtn, async () => {
+      try {
+        const r = await api('POST', '/api/webhooks', { name: nameIn.value.trim(), project: projIn.value.trim(), action: 'update' });
+        nameIn.value = ''; projIn.value = '';
+        const url = `${location.origin}/api/hooks/${r.hook.id}?token=${r.secret}`;
+        fill(outBox, h('div.callout', h('b', 'URL webhook (secret affiché une seule fois) : '), h('code.mono', url)));
+        toast('Webhook créé', 'ok');
+        paintWebhooksSettings();
+      } catch (e) { toast(e.message, 'err'); }
+    }),
+  }, icon('plus'), 'Créer');
+  fill(card,
+    h('h3', icon('bolt'), 'Webhooks GitOps'),
+    h('p.faint', 'Déclenchent un pull + redéploiement d’une stack depuis GitHub, GitLab, Forgejo ou curl.'),
+    outBox,
+    list.length ? h('div', { style: 'margin:10px 0' }, list.map(w =>
+      h('div.devrow',
+        h('div.devmain', h('b', w.name), h('span.mono.faint', ` · ${w.project} (${w.action}) · ${w.triggerCount || 0} appel(s)`)),
+        h('button.btn.sm.danger', {
+          type: 'button',
+          onclick: async () => {
+            if (!await confirmBox({ title: 'Supprimer ce webhook ?', text: w.name, ok: 'Supprimer', danger: true })) return;
+            await api('DELETE', `/api/webhooks/${w.id}`).catch(e => toast(e.message, 'err'));
+            paintWebhooksSettings();
+          },
+        }, 'Supprimer')))) : h('p.faint', 'Aucun webhook configuré.'),
+    h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:10px' }, nameIn, projIn, createBtn));
+}
+
+async function paintPasskeys() {
+  const card = $('#cardpasskeys'); if (!card) return;
+  let data;
+  try { data = await api('GET', '/api/passkeys'); } catch (e) { fill(card, h('h3', icon('key'), 'Passkeys (WebAuthn)'), h('p.error', e.message)); return; }
+  const list = data.passkeys || [];
+  const supported = !!(window.PublicKeyCredential && navigator.credentials?.create);
+  const nameIn = h('input.input', { placeholder: 'Nom (ex. YubiKey, MacBook…)' });
+  const toB64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const fromB64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  const addBtn = h('button.btn.primary', {
+    type: 'button',
+    disabled: !supported,
+    onclick: () => busy(addBtn, async () => {
+      try {
+        const start = await api('POST', '/api/passkeys/register/start', {});
+        const pk = start.publicKey;
+        const cred = await navigator.credentials.create({
+          publicKey: {
+            ...pk,
+            challenge: fromB64u(pk.challenge),
+            user: { ...pk.user, id: fromB64u(pk.user.id) },
+          },
+        });
+        const spki = cred.response.getPublicKey?.();
+        if (!spki) throw new Error('Ce navigateur ne fournit pas la clé publique SPKI.');
+        await api('POST', '/api/passkeys/register/finish', {
+          challengeId: start.challengeId,
+          name: nameIn.value.trim() || 'Passkey',
+          credId: toB64u(cred.rawId),
+          publicKeySpki: toB64u(spki),
+          clientDataJSON: toB64u(cred.response.clientDataJSON),
+        });
+        nameIn.value = '';
+        toast('Passkey enregistrée', 'ok');
+        paintPasskeys();
+      } catch (e) { toast(e.message || 'Échec passkey', 'err'); }
+    }),
+  }, icon('plus'), 'Ajouter une passkey');
+  fill(card,
+    h('h3', icon('key'), 'Passkeys (WebAuthn)'),
+    h('p.faint', supported ? 'Clé de sécurité ou biométrie en complément de la 2FA.' : 'Non disponible dans ce navigateur (HTTPS requis).'),
+    list.length ? h('div', { style: 'margin:10px 0' }, list.map(p =>
+      h('div.devrow',
+        h('div.devmain', h('b', p.name), h('span.mono.faint', ' · ' + p.credId)),
+        h('button.btn.sm.danger', {
+          type: 'button',
+          onclick: async () => {
+            if (!await confirmBox({ title: 'Supprimer cette passkey ?', text: p.name, ok: 'Supprimer', danger: true })) return;
+            await api('DELETE', `/api/passkeys/${p.id}`).catch(e => toast(e.message, 'err'));
+            paintPasskeys();
+          },
+        }, 'Supprimer')))) : h('p.faint', 'Aucune passkey enregistrée.'),
+    h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:10px' }, nameIn, addBtn));
 }
 
 /* ---------- Horaires, réglables ici (ils passent avant le .env ; voir src/settings.js) ---------- */

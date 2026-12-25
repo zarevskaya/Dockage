@@ -10,7 +10,7 @@ COPY package.json package-lock.json ./
 ENV NODE_ENV=production
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force \
  && rm -rf node_modules/@fontsource-variable node_modules/qrcode-generator node_modules/@xterm /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /root/.npm
-COPY src/config.js src/core.js src/cve-scanner.js src/disks.js src/docker.js src/envcheck.js src/exec.js src/hostcpu.js src/images.js src/net.js src/pick.js src/recreate.js src/registry.js src/stacks.js src/stats.js src/util.js src/ws.js ./src/
+COPY src/config.js src/core.js src/cve-scanner.js src/disks.js src/docker.js src/edit-container.js src/envcheck.js src/exec.js src/hostcpu.js src/images.js src/net.js src/pick.js src/recreate.js src/registry.js src/stack-secrets.js src/stacks.js src/stats.js src/util.js src/ws.js ./src/
 COPY agent/agent.js agent/self-update.js agent/entrypoint-agent.sh ./agent/
 
 RUN chmod +x /app/agent/entrypoint-agent.sh && mkdir -p /app/data

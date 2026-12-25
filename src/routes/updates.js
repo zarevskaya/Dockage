@@ -153,11 +153,36 @@ module.exports = router => {
 
   router.put(/^\/api\/containers\/([^/]+)\/auto$/, ({ req, send, params: [name], body, q }) => {
     if (!core.NAME_RE.test(name)) return send(400, { error: 'Nom de conteneur invalide' });
-    if (nodeOf(q)) return send(400, { error: 'Les mises à jour automatiques nocturnes sont disponibles uniquement sur le serveur local.' });
+    const node = nodeOf(q);
+    if (node) {
+      const a = agents.getAgent(node);
+      if (!a) return send(404, { error: 'Serveur distant introuvable' });
+      if (a.readOnly) return send(403, { error: 'Serveur en lecture seule.' });
+      if (!db.autoAgents || typeof db.autoAgents !== 'object') db.autoAgents = Object.create(null);
+      if (!db.autoAgents[node] || typeof db.autoAgents[node] !== 'object') db.autoAgents[node] = Object.create(null);
+      if (body.auto) db.autoAgents[node][name] = true; else delete db.autoAgents[node][name];
+      save();
+      audit(req, body.auto ? 'mise à jour automatique activée' : 'mise à jour automatique désactivée', `[${a.name}] ${name}`);
+      return send(200, { auto: !!db.autoAgents[node][name] });
+    }
     if (body.auto) db.auto[name] = true; else delete db.auto[name];
     save();
     audit(req, body.auto ? 'mise à jour automatique activée' : 'mise à jour automatique désactivée', name);
     send(200, { auto: !!db.auto[name] });
+  });
+
+  router.put(/^\/api\/containers\/([^/]+)\/pin$/, ({ req, send, params: [name], body, q }) => {
+    if (!core.NAME_RE.test(name)) return send(400, { error: 'Nom de conteneur invalide' });
+    const node = nodeOf(q) || 'local';
+    if (node !== 'local' && !agents.getAgent(node)) return send(404, { error: 'Serveur distant introuvable' });
+    try {
+      const pins = require('../pins');
+      const mode = body.mode ? String(body.mode) : null;
+      const pin = pins.setPin(name, { mode, note: body.note || '' }, node);
+      const label = node === 'local' ? name : `[${agents.getAgent(node)?.name || node}] ${name}`;
+      audit(req, pin ? `politique màj (${pin.mode})` : 'politique màj retirée', `${label}${pin?.note ? ' — ' + pin.note : ''}`, 'ok');
+      send(200, { pin });
+    } catch (e) { send(e.status || 400, { error: e.message }); }
   });
 
   router.put('/api/schedule', ({ req, send, body }) => {

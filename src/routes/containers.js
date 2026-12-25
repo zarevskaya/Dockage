@@ -17,6 +17,7 @@ const settings = require('../settings');
 const ui = require('../ui');
 const agents = require('../agents');
 const cve = require('../cve');
+const pins = require('../pins');
 
 const ID = '([a-f0-9]{12,64})';
 const FANOUT_TIMEOUT_MS = 8000;
@@ -97,7 +98,8 @@ function sanitizeRemoteContainer(c, { nodeId, nodeName, readOnly, nodeCpus, node
     service: typeof c.service === 'string' ? c.service.slice(0, 128) : null,
     workingDir: typeof c.workingDir === 'string' ? c.workingDir.slice(0, 300) : null,
     self: !!c.self,
-    auto: false,
+    auto: !!(db.autoAgents && db.autoAgents[nodeId] && db.autoAgents[nodeId][name]),
+    pin: pins.getPin(name, nodeId),
     check,
     ...(cveSum ? { cve: cveSum } : {}),
     nodeId,
@@ -112,6 +114,7 @@ db.auto = Object.assign(Object.create(null), db.auto || {});
 const summary = c => {
   const name = core.nameOf(c);
   const out = core.formatSummary(c, { check: db.checks[name] || null, auto: !!db.auto[name], selfLabels: [SELF_LABEL] });
+  out.pin = pins.getPin(name, 'local');
   const cveSum = cve.summaryFor(c.ImageID);
   if (cveSum) out.cve = cveSum;
   return out;
@@ -388,6 +391,25 @@ module.exports = router => {
     } catch (e) { fail(send, e); }
   });
 
+  router.post(new RegExp(`^/api/containers/${ID}/edit$`), async ({ req, send, params: [id], body, q }) => {
+    const node = nodeOf(q);
+    if (node) {
+      try {
+        const a = agents.getAgent(node);
+        const r = await agents.call(node, 'container.edit', { id, patch: body }, { timeout: 120000 });
+        audit(req, 'conteneur modifié', `[${a?.name || node}] ${r?.name || id.slice(0, 12)}`, 'ok');
+        return send(200, r);
+      } catch (e) { return failNode(send, e); }
+    }
+    try {
+      const editContainer = require('../edit-container');
+      const i = await docker.inspect(id);
+      const r = await editContainer.editAndRecreate(i, body, { selfLabels: [SELF_LABEL] });
+      audit(req, 'conteneur modifié', r.name, 'ok');
+      send(200, r);
+    } catch (e) { send(e.status || 502, { error: e.message }); }
+  });
+
   router.delete(new RegExp(`^/api/containers/${ID}$`), async ({ req, send, params: [id], q }) => {
     const force = q.get('force') === '1';
     const volumes = q.get('volumes') === '1';
@@ -423,14 +445,37 @@ module.exports = router => {
     } catch (e) { send(e.status || 400, { error: e.message }); }
   });
 
-  // Journaux en direct (Server-Sent Events) : les 300 dernières lignes, puis la suite au fil de l'eau.
+  // Journaux en direct (Server-Sent Events) + filtre since/until + téléchargement texte brut (download=1).
   router.get(new RegExp(`^/api/containers/${ID}/logs$`), async ({ req, res, send, params: [id], q, sid }) => {
+    const asked = q.get('tail'), tail = /^\d{1,9}$/.test(asked || '') && +asked >= 1 ? Math.min(5000, +asked) : 300;
+    const since = /^\d{1,12}$/.test(q.get('since') || '') ? q.get('since') : undefined;
+    const until = /^\d{1,12}$/.test(q.get('until') || '') ? q.get('until') : undefined;
+    const download = q.get('download') === '1';
+    const node = nodeOf(q);
+
+    if (download && !node) {
+      try {
+        const info = await docker.inspect(id);
+        const cname = String(info.Name || id.slice(0, 12)).replace(/^\//, '').replace(/[^a-zA-Z0-9._-]/g, '_');
+        const up = await docker.logStream(id, { tail: Math.min(10000, Math.max(tail, 1000)), follow: false, since, until });
+        const lines = [];
+        const d = docker.demux(!!info.Config?.Tty, line => lines.push(line));
+        for await (const c of up) d.push(c);
+        d.end();
+        const text = lines.join('\n') + '\n';
+        res.writeHead(200, {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Content-Disposition': `attachment; filename="${cname}.log"`,
+          'Cache-Control': 'no-store',
+        });
+        return res.end(text);
+      } catch (e) { return fail(send, e); }
+    }
+
     if (streams >= STREAMS_MAX) return send(429, { error: 'Trop de journaux ouverts en même temps' });
     streams++;
     let released = false;
     const release = () => { if (!released) { released = true; streams--; } };
-    const asked = q.get('tail'), tail = /^\d{1,9}$/.test(asked || '') && +asked >= 1 ? Math.min(5000, +asked) : 300;
-    const node = nodeOf(q);
 
     if (node) {
       let closeRemote = null, closed = false, endedEarly = false, ping = null;
@@ -482,7 +527,7 @@ module.exports = router => {
     }
 
     let info, up;
-    try { info = await docker.inspect(id); up = await docker.logStream(id, { tail }); }
+    try { info = await docker.inspect(id); up = await docker.logStream(id, { tail, since, until }); }
     catch (e) { release(); return fail(send, e); }
     if (up.statusCode >= 400) { release(); up.resume(); return send(502, { error: 'Journaux indisponibles' }); }
     if (res.destroyed || req.socket.destroyed) { release(); up.destroy(); return; }
@@ -527,7 +572,17 @@ module.exports = router => {
 
   router.get('/api/host', async ({ send, q }) => {
     const node = nodeOf(q);
-    if (node === 'all') return send(200, { cores: 0, history: [] });
+    if (node === 'all') {
+      const online = agents.listAgents().filter(a => a.online);
+      const [localHost, ...remoteHosts] = await Promise.all([
+        hostcpu.snapshot().then(h => ({ ...h, nodeId: 'local', nodeName: agents.getLocalName() }), () => null),
+        ...online.map(a => agents.call(a.id, 'host', {}, { timeout: FANOUT_TIMEOUT_MS }).then(h => ({ ...h, nodeId: a.id, nodeName: a.name }), () => null)),
+      ]);
+      const hosts = [localHost, ...remoteHosts].filter(Boolean);
+      const cores = hosts.reduce((s, h) => s + (Number(h.cores) || 0), 0);
+      const memTotal = hosts.reduce((s, h) => s + (Number(h.memTotal) || 0), 0);
+      return send(200, { cores, memTotal, history: localHost?.history || [], nodes: hosts });
+    }
     if (node) { try { return send(200, await agents.call(node, 'host')); } catch (e) { return failNode(send, e); } }
     send(200, await hostcpu.snapshot());
   });
@@ -548,12 +603,52 @@ module.exports = router => {
 
   router.get('/api/disks', async ({ send, q }) => {
     const node = nodeOf(q);
-    if (node === 'all') return send(200, { visible: false, alert: 90, list: [] });
+    if (node === 'all') {
+      const online = agents.listAgents().filter(a => a.online);
+      const [localDisks, ...remoteDisks] = await Promise.all([
+        disks.snapshot().then(d => ({ ...d, nodeId: 'local', nodeName: agents.getLocalName() }), () => null),
+        ...online.map(a => agents.call(a.id, 'disks', {}, { timeout: FANOUT_TIMEOUT_MS }).then(d => ({ ...d, nodeId: a.id, nodeName: a.name }), () => null)),
+      ]);
+      const all = [];
+      let alert = 90;
+      for (const d of [localDisks, ...remoteDisks]) {
+        if (!d) continue;
+        if (Number.isFinite(d.alert)) alert = d.alert;
+        for (const item of d.list || []) all.push({ ...item, nodeId: d.nodeId, nodeName: d.nodeName });
+      }
+      return send(200, { visible: all.length > 0, alert, list: all });
+    }
     if (node) { try { return send(200, await agents.call(node, 'disks')); } catch (e) { return failNode(send, e); } }
     send(200, await disks.snapshot());
   });
 
+  router.get('/api/events', ({ send, q }) => {
+    const eventsMod = require('../events');
+    send(200, { events: eventsMod.list(q.get('limit') || 100) });
+  });
+
   router.get('/api/log', ({ send }) => send(200, recentLog(300)));
+
+  router.get('/api/log/export', ({ res, q }) => {
+    const format = q.get('format') === 'csv' ? 'csv' : 'json';
+    const entries = recentLog(2000);
+    if (format === 'csv') {
+      const escCsv = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const csv = ['at,level,action,target,ip', ...entries.map(e => [e.at, e.level, e.action, e.target, e.ip].map(escCsv).join(','))].join('\n') + '\n';
+      res.writeHead(200, {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Disposition': 'attachment; filename="dockage-audit.csv"',
+        'Cache-Control': 'no-store',
+      });
+      return res.end(csv);
+    }
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Disposition': 'attachment; filename="dockage-audit.json"',
+      'Cache-Control': 'no-store',
+    });
+    return res.end(JSON.stringify(entries, null, 2));
+  });
 };
 
 module.exports.summary = summary;

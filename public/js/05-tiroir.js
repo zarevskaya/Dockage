@@ -123,9 +123,29 @@ async function openDrawer(id, tab = 'apercu', nodeId = null) {
       const isRo = !!(x.readOnly || (S.node !== 'all' && S.overview?.node?.readOnly));
       const upBtn = h('button.btn.primary', { onclick: e => askUpdate(x.name, e.currentTarget, targetNode) }, icon('up'), chk?.state === 'update' ? 'Mettre à jour maintenant' : 'Forcer la mise à jour');
       const autoBox = h('input', { type: 'checkbox', checked: x.auto, onchange: async e => {
-        try { await api('PUT', `/api/containers/${encodeURIComponent(x.name)}/auto`, { auto: e.target.checked }, { node: 'local' }); await refreshOverview(); toast(e.target.checked ? `${x.name} sera mis à jour automatiquement` : 'Mise à jour automatique désactivée', 'ok'); }
+        try { await api('PUT', `/api/containers/${encodeURIComponent(x.name)}/auto`, { auto: e.target.checked }, { node: targetNode }); await refreshOverview(); toast(e.target.checked ? `${x.name} sera mis à jour automatiquement` : 'Mise à jour automatique désactivée', 'ok'); }
         catch (er) { toast(er.message, 'err'); e.target.checked = !e.target.checked; }
       } });
+      const pinModeSel = h('select.input', { style: 'width:auto' },
+        h('option', { value: '', selected: !x.pin }, 'Aucune restriction'),
+        h('option', { value: 'patch', selected: x.pin?.mode === 'patch' }, 'Correctifs uniquement (patch)'),
+        h('option', { value: 'minor', selected: x.pin?.mode === 'minor' }, 'Bloquer majeures (minor)'),
+        h('option', { value: 'ignore', selected: x.pin?.mode === 'ignore' }, 'Ignorer (ne pas mettre à jour)'));
+      const pinNoteIn = h('input.input', { placeholder: 'Note (ex. dépendance BDD)…', value: x.pin?.note || '', style: 'flex:1;min-width:140px' });
+      const pinSaveBtn = h('button.btn.sm.primary', {
+        type: 'button',
+        onclick: () => busy(pinSaveBtn, async () => {
+          try {
+            await api('PUT', `/api/containers/${encodeURIComponent(x.name)}/pin`, { mode: pinModeSel.value || null, note: pinNoteIn.value.trim() }, { node: targetNode });
+            await refreshOverview();
+            toast(pinModeSel.value ? 'Politique de mise à jour enregistrée' : 'Restriction retirée', 'ok');
+          } catch (er) { toast(er.message, 'err'); }
+        }),
+      }, 'Enregistrer');
+      const editBtn = !x.self && !isRo ? h('button.btn.sm', {
+        type: 'button',
+        onclick: () => openEditContainerModal(x, detail, targetNode),
+      }, icon('settings'), 'Éditer') : null;
       fill(box, 
         h('div.banner.glass', h('div.glow', icon(chk?.state === 'update' ? 'sparkles' : chk?.state === 'uptodate' ? 'check' : 'box')),
           h('div', { style: 'flex:1' }, h('h3', title), h('p', text), chk?.at ? h('p.faint', { style: 'font-size:12px;margin-top:4px' }, `Vérifié ${ago(chk.at)}`) : null)),
@@ -143,8 +163,12 @@ async function openDrawer(id, tab = 'apercu', nodeId = null) {
                 h('span.upprog-pct', `${jobPct(active)} %`)),
               progressBar(jobPct(active)))
             : (chk?.state === 'update' || chk?.state === 'uptodate' || chk?.state === 'error') ? upBtn : null,
+            editBtn,
             h('span.spacer'),
-            isLocalNode && chk?.state !== 'local' && chk?.state !== 'pinned' ? h('label.switch', autoBox, h('span.t'), `Automatique, chaque nuit à ${S.overview?.schedule?.autoTime || '04:00'}`) : null),
+            chk?.state !== 'local' && chk?.state !== 'pinned' ? h('label.switch', autoBox, h('span.t'), `Automatique, chaque nuit à ${S.overview?.schedule?.autoTime || '04:00'}`) : null),
+        !x.self && !isRo ? h('div.card.glass', { style: 'margin-top:12px' },
+          h('h3', icon('lock'), 'Épinglage / exclusion de mise à jour'),
+          h('div.row', { style: 'gap:8px;flex-wrap:wrap;margin-top:8px' }, pinModeSel, pinNoteIn, pinSaveBtn)) : null,
         jobs.length ? [h('div.section-title', 'Dernières opérations'), h('div.glass', { style: 'border-radius:var(--r2)' }, jobs.slice(0, 5).map(jobView))] : null);
     };
     loadDetail().then(draw);
@@ -454,7 +478,10 @@ function logsTab(body, id, targetNode) {
   } }, [100, 300, 1000, 5000].map(n => h('option', { value: String(n), selected: n === 300 }, `${n} lignes`)));
   const input = h('input.input', { placeholder: 'Filtrer les lignes…', oninput: e => { filter = e.target.value.toLowerCase(); applyFilter(); } });
   const applyFilter = () => { for (const ln of out.querySelectorAll('.ln')) ln.hidden = !!filter && !ln.dataset.t.includes(filter); };
-  body.append(h('div.logbar', h('div.search', icon('search'), input), tailSel, followBtn), out);
+  const dlBtn = !targetNode || targetNode === 'local'
+    ? h('a.btn.sm.ghost', { href: `/api/containers/${encodeURIComponent(id)}/logs?download=1&tail=${tail}`, download: '' }, icon('arrow-down'), '.log')
+    : null;
+  body.append(h('div.logbar', h('div.search', icon('search'), input), tailSel, followBtn, dlBtn), out);
   out.addEventListener('scroll', () => {
     const atBottom = out.scrollHeight - out.scrollTop - out.clientHeight < 40;
     if (!atBottom && follow) { follow = false; paint(); } else if (atBottom && !follow) { follow = true; paint(); }
@@ -493,4 +520,41 @@ function jobView(j) {
     j.result && j.state === 'ok' ? h('p.muted', { style: 'margin-top:8px;font-size:13px' }, `Résultat : ${j.result}`) : null,
     j.error ? h('p.error', { style: 'margin-top:8px' }, j.error) : null,
     j.logs?.length ? h('pre', j.logs.join('\n')) : null);
+}
+
+function openEditContainerModal(c, detail, targetNode) {
+  const rpSel = h('select.input',
+    ['unless-stopped', 'always', 'on-failure', 'no'].map(v =>
+      h('option', { value: v, selected: (detail?.restart || 'no') === v }, v)));
+  const memIn = h('input.input', { type: 'number', min: 0, placeholder: 'ex. 512 (0 = illimité)' });
+  const cpuIn = h('input.input', { type: 'number', min: 0, step: 0.25, placeholder: 'ex. 1.5 (0 = illimité)' });
+  const envTa = h('textarea.input.mono', { rows: 5, placeholder: 'Laissez vide pour conserver les variables actuelles.\nSinon une par ligne : CLE=VALEUR' });
+  const close = () => ov.remove();
+  const saveBtn = h('button.btn.primary', {
+    type: 'button',
+    onclick: () => busy(saveBtn, async () => {
+      try {
+        const patch = { restart: rpSel.value };
+        if (memIn.value !== '') patch.memLimitMb = Number(memIn.value) || 0;
+        if (cpuIn.value !== '') patch.cpus = Number(cpuIn.value) || 0;
+        if (envTa.value.trim()) patch.env = envTa.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+        await api('POST', `/api/containers/${encodeURIComponent(c.id)}/edit`, patch, { node: targetNode });
+        toast(`Conteneur ${c.name} recréé avec les nouveaux réglages`, 'ok');
+        close();
+        closeDrawer();
+        await refreshOverview();
+      } catch (e) { toast(e.message, 'err'); }
+    }),
+  }, icon('check'), 'Appliquer & recréer');
+  const ov = h('div.overlay', { onclick: e => { if (e.target === ov) close(); } },
+    h('div.modal.glass',
+      h('h3', `Éditer ${c.name}`),
+      h('p.faint', 'Recrée le conteneur avec ces nouveaux paramètres (rollback automatique en cas d’échec).'),
+      h('div.field', h('label', 'Politique de redémarrage'), rpSel),
+      h('div.row', { style: 'gap:10px' },
+        h('div.field', { style: 'flex:1' }, h('label', 'Limite RAM (Mo)'), memIn),
+        h('div.field', { style: 'flex:1' }, h('label', 'Limite CPU (cœurs)'), cpuIn)),
+      h('div.field', h('label', 'Variables d’environnement (optionnel)'), envTa),
+      h('div.modal-actions', h('button.btn.ghost', { type: 'button', onclick: close }, 'Annuler'), saveBtn)));
+  document.body.append(ov);
 }

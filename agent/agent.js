@@ -21,6 +21,7 @@ const disks = require('../src/disks');
 const core = require('../src/core');
 const { createCveScanner } = require('../src/cve-scanner');
 const stacksMod = require('../src/stacks');
+const editContainer = require('../src/edit-container');
 const execMod = require('../src/exec');
 
 const AGENT_CAPS = ['stacks', 'exec', 'containers.ext'];
@@ -338,6 +339,88 @@ function createAgentRuntime(opts = {}) {
         return { name: i.Name.replace(/^\//, '') };
       }
 
+      case 'container.edit': {
+        const id = String(params.id || '');
+        if (!core.ID_RE.test(id)) throw Object.assign(new Error('Identifiant de conteneur invalide'), { status: 400 });
+        const i = await docker.inspect(id);
+        return editContainer.editAndRecreate(i, params.patch || {}, { selfLabels: core.SELF_LABELS, timing });
+      }
+
+      case 'stacks.secretsAudit': {
+        const stackSecrets = require('../src/stack-secrets');
+        const dirs = opts.stacksDirs ?? stacksMod.parseStacksDirs(process.env.STACKS_DIRS || '');
+        const listed = await stackManager.list();
+        const results = [];
+        let totalExposed = 0;
+        for (const s of listed.stacks || []) {
+          if (s.self || !s.dir || !s.composeFile) continue;
+          try {
+            const realDir = stacksMod.assertSafeDir(s.dir, dirs);
+            const composePath = stacksMod.assertSafeFile(realDir, s.composeFile, dirs);
+            const text = fs.readFileSync(composePath, 'utf8');
+            const findings = stackSecrets.publicFindings(stackSecrets.scanComposeText(text));
+            totalExposed += findings.length;
+            results.push({
+              project: s.project, dir: s.dir, composeFile: s.composeFile, status: s.status,
+              exposedCount: findings.length, hasBackup: stackSecrets.hasBackup(realDir), findings,
+            });
+          } catch {}
+        }
+        results.sort((a, b) => b.exposedCount - a.exposedCount || a.project.localeCompare(b.project));
+        return { totalExposed, stacks: results };
+      }
+
+      case 'stacks.secretsPreview': {
+        const stackSecrets = require('../src/stack-secrets');
+        const dirs = opts.stacksDirs ?? stacksMod.parseStacksDirs(process.env.STACKS_DIRS || '');
+        const clean = String(params.project || '');
+        const s = await stackManager.get(clean);
+        if (s.self) throw Object.assign(new Error('Action interdite sur la stack de l’agent.'), { status: 403 });
+        if (!s.dir || !s.composeFile) throw Object.assign(new Error('Dossier Compose introuvable'), { status: 400 });
+        const realDir = stacksMod.assertSafeDir(s.dir, dirs);
+        const composeText = fs.readFileSync(stacksMod.assertSafeFile(realDir, s.composeFile, dirs), 'utf8');
+        const envCandidate = path.join(realDir, '.env');
+        const envText = fs.existsSync(envCandidate) ? fs.readFileSync(stacksMod.assertSafeFile(realDir, '.env', dirs), 'utf8') : '';
+        const mode = params.mode === 'docker_secret' ? 'docker_secret' : 'env';
+        const mig = stackSecrets.buildMigration(composeText, envText, params.ids, mode);
+        return {
+          project: clean, mode, migratedCount: mig.migratedCount, envCount: mig.envCount,
+          dockerSecretCount: mig.dockerSecretCount, envKeys: mig.envKeys,
+          secretNames: mig.secretFiles.map(sf => sf.name),
+          maskedBefore: mig.maskedBefore, maskedAfter: mig.maskedAfter,
+        };
+      }
+
+      case 'stacks.secretsApply': {
+        const stackSecrets = require('../src/stack-secrets');
+        const dirs = opts.stacksDirs ?? stacksMod.parseStacksDirs(process.env.STACKS_DIRS || '');
+        const clean = String(params.project || '');
+        const s = await stackManager.get(clean);
+        if (s.self) throw Object.assign(new Error('Action interdite sur la stack de l’agent.'), { status: 403 });
+        if (!s.dir || !s.composeFile) throw Object.assign(new Error('Dossier Compose introuvable'), { status: 400 });
+        const realDir = stacksMod.assertSafeDir(s.dir, dirs);
+        stacksMod.assertSafeFile(realDir, s.composeFile, dirs, { forWrite: true });
+        if (fs.existsSync(path.join(realDir, '.env'))) stacksMod.assertSafeFile(realDir, '.env', dirs, { forWrite: true });
+        const mode = params.mode === 'docker_secret' ? 'docker_secret' : 'env';
+        const res = stackSecrets.applyMigration(realDir, s.composeFile, params.ids, mode, stacksMod.findComposeBin());
+        let job = null;
+        if (params.redeploy) job = await stackManager.action(clean, 'up');
+        return { ...res, job };
+      }
+
+      case 'stacks.secretsRestore': {
+        const stackSecrets = require('../src/stack-secrets');
+        const dirs = opts.stacksDirs ?? stacksMod.parseStacksDirs(process.env.STACKS_DIRS || '');
+        const clean = String(params.project || '');
+        const s = await stackManager.get(clean);
+        if (s.self) throw Object.assign(new Error('Action interdite sur la stack de l’agent.'), { status: 403 });
+        if (!s.dir || !s.composeFile) throw Object.assign(new Error('Dossier Compose introuvable'), { status: 400 });
+        const realDir = stacksMod.assertSafeDir(s.dir, dirs);
+        stacksMod.assertSafeFile(realDir, s.composeFile, dirs, { forWrite: true });
+        if (fs.existsSync(path.join(realDir, '.env'))) stacksMod.assertSafeFile(realDir, '.env', dirs, { forWrite: true });
+        return stackSecrets.restoreBackup(realDir, s.composeFile);
+      }
+
       case 'stacks.list':
         return stackManager.list();
 
@@ -490,6 +573,52 @@ function createAgentRuntime(opts = {}) {
 
       case 'images.prune':
         return core.pruneUnusedImages(params.ids, replacedMap);
+
+      case 'images.list': {
+        const [imgs, ctrs] = await Promise.all([docker.images(), docker.containers()]);
+        const usedBy = new Map();
+        for (const c of ctrs || []) {
+          if (!usedBy.has(c.ImageID)) usedBy.set(c.ImageID, []);
+          usedBy.get(c.ImageID).push(core.nameOf(c));
+        }
+        return (imgs || []).map(i => ({
+          id: i.Id,
+          tags: (i.RepoTags || []).filter(t => t !== '<none>:<none>'),
+          size: i.Size || 0,
+          created: i.Created || 0,
+          inUse: usedBy.has(i.Id),
+          containers: (usedBy.get(i.Id) || []).sort(),
+        })).sort((a, b) => Number(b.inUse) - Number(a.inUse) || b.size - a.size);
+      }
+
+      case 'images.pull': {
+        const ref = String(params.ref || '').trim();
+        if (!ref || ref.length > 300 || /\s/.test(ref)) throw Object.assign(new Error('Référence d’image invalide'), { status: 400 });
+        await docker.pull(ref);
+        return { pulled: ref };
+      }
+
+      case 'images.remove': {
+        const id = String(params.id || '');
+        if (!id) throw Object.assign(new Error('Identifiant d’image manquant'), { status: 400 });
+        await docker.removeImage(id, !!params.force);
+        return { removed: id };
+      }
+
+      case 'images.buildCachePrune': {
+        const r = await docker.pruneBuildCache(!!params.all);
+        return { reclaimed: r?.SpaceReclaimed || 0, cachesDeleted: r?.CachesDeleted || [] };
+      }
+
+      case 'networks.inspect':
+        return docker.inspectNetwork(String(params.id || ''));
+      case 'networks.connect':
+        return docker.connect(String(params.netId || ''), String(params.containerId || ''), {});
+      case 'networks.disconnect':
+        return docker.disconnect(String(params.netId || ''), String(params.containerId || ''), !!params.force);
+
+      case 'volumes.inspect':
+        return docker.inspectVolume(String(params.name || ''));
 
       case 'networks.list': {
         const [nets, ctrs] = await Promise.all([docker.networks(), docker.containers().catch(() => [])]);

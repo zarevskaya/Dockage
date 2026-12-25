@@ -41,6 +41,8 @@ function renderStacks(sub) {
 
   const secBtn = h('button.btn', { type: 'button', onclick: () => openSecretsAuditModal() }, icon('shield'), 'Audit Secrets');
   const tplBtn = h('button.btn', { type: 'button', onclick: () => openTemplatesModal() }, icon('sparkles'), 'Modèles');
+  const runBtn = h('button.btn', { type: 'button', onclick: () => openDockerRunModal() }, icon('terminal'), 'docker run');
+  const syncBtn = h('button.btn', { type: 'button', onclick: () => openGitSyncModal() }, icon('update'), 'Synchro Git');
   const gitBtn = h('button.btn', { type: 'button', onclick: () => openGitImportModal() }, icon('git'), 'Depuis Git');
   const newBtn = h('button.btn.primary', { type: 'button', onclick: () => openCreateStackModal() }, icon('layers'), 'Nouvelle stack');
   const refreshBtn = h('button.btn.ghost', { type: 'button', onclick: e => busy(e.currentTarget, loadStacksList) }, icon('update'), 'Rescanner');
@@ -62,7 +64,7 @@ function renderStacks(sub) {
   }, l)));
 
   page.append(h('div.page',
-    pageHead('Stacks', h('span#stacks-sub', 'Découverte Compose (local & agents)'), refreshBtn, secBtn, tplBtn, gitBtn, newBtn),
+    pageHead('Stacks', h('span#stacks-sub', 'Découverte Compose (local & agents)'), refreshBtn, secBtn, tplBtn, runBtn, syncBtn, gitBtn, newBtn),
     h('div#stacktabs'),
     h('div#stacks-notice'),
     h('div.toolbar', search, seg, h('span.spacer'), h('div.viewopts#stacks-viewopts')),
@@ -1161,4 +1163,100 @@ async function openSecretsAuditModal(initialProject = null) {
   };
 
   await loadAudit();
+}
+
+function openDockerRunModal() {
+  const ta = h('textarea.input.mono', {
+    rows: 6,
+    placeholder: 'docker run -d --name nginx -p 8080:80 -v /data:/usr/share/nginx/html --restart unless-stopped nginx:latest',
+  });
+  const close = () => ov.remove();
+  const convert = async () => {
+    const cmd = ta.value.trim();
+    if (!cmd) { toast('Collez une commande docker run.', 'err'); return; }
+    await busy(goBtn, async () => {
+      try {
+        const r = await api('POST', '/api/stacks/from-run', { command: cmd });
+        close();
+        openCreateStackModal({ project: r.project, compose: r.yaml });
+      } catch (e) { toast(e.message, 'err'); }
+    });
+  };
+  const goBtn = h('button.btn.primary', { type: 'button', onclick: convert }, icon('sparkles'), 'Convertir en Compose');
+  const ov = h('div.overlay', { onclick: e => { if (e.target === ov) close(); } },
+    h('div.modal.glass',
+      h('h3', 'Convertir docker run → Compose'),
+      h('p.faint', 'Collez une commande docker run pour générer automatiquement un docker-compose.yml prêt à déployer.'),
+      h('div.field', h('label', 'Commande docker run'), ta),
+      h('div.modal-actions', h('button.btn.ghost', { type: 'button', onclick: close }, 'Annuler'), goBtn)));
+  document.body.append(ov);
+  ta.focus();
+}
+
+async function openGitSyncModal() {
+  const body = h('div', h('div.skel', { style: 'height:90px' }));
+  const close = () => ov.remove();
+  const ov = h('div.overlay', { onclick: e => { if (e.target === ov) close(); } },
+    h('div.modal.glass', { style: 'max-width:680px;width:95vw' },
+      h('h3', 'Synchronisation Git automatique'),
+      h('p.faint', 'Vérifie périodiquement les fichiers Compose distants (HTTPS) et redéploie en cas de changement.'),
+      body,
+      h('div.modal-actions', h('button.btn.ghost', { type: 'button', onclick: close }, 'Fermer'))));
+  document.body.append(ov);
+
+  const load = async () => {
+    let data;
+    try { data = await api('GET', '/api/stacks/git-sync'); } catch (e) { fill(body, h('p.error', e.message)); return; }
+    const list = data.list || [];
+    const projIn = h('input.input.mono', { placeholder: 'Stack locale' });
+    const urlIn = h('input.input.mono', { placeholder: 'https://github.com/org/repo' });
+    const branchIn = h('input.input.mono', { placeholder: 'main', value: 'main', style: 'width:110px' });
+    const intIn = h('input.input', { type: 'number', min: 5, max: 1440, value: '60', style: 'width:90px' });
+    const addBtn = h('button.btn.primary', {
+      type: 'button',
+      onclick: () => busy(addBtn, async () => {
+        try {
+          await api('POST', '/api/stacks/git-sync', {
+            project: projIn.value.trim(),
+            repoUrl: urlIn.value.trim(),
+            branch: branchIn.value.trim() || 'main',
+            intervalMinutes: Number(intIn.value) || 60,
+            autoDeploy: true,
+          });
+          toast('Synchro Git enregistrée', 'ok');
+          load();
+        } catch (e) { toast(e.message, 'err'); }
+      }),
+    }, icon('plus'), 'Ajouter');
+    fill(body,
+      list.length ? h('div', { style: 'margin-bottom:12px' }, list.map(item =>
+        h('div.devrow',
+          h('div.devmain',
+            h('b', item.project),
+            h('span.mono.faint', ` · ${item.repoUrl} (${item.branch}) · ${item.intervalMinutes} min`),
+            item.lastError ? h('div.error', { style: 'font-size:12px' }, item.lastError) : null),
+          h('div.row', { style: 'gap:6px' },
+            h('button.btn.sm', {
+              type: 'button',
+              onclick: async e => {
+                await busy(e.currentTarget, async () => {
+                  try {
+                    const r = await api('POST', '/api/stacks/git-sync/now', { project: item.project });
+                    toast(r.changed ? `${item.project} mis à jour` : `${item.project} déjà à jour`, 'ok');
+                    load();
+                  } catch (err) { toast(err.message, 'err'); }
+                });
+              },
+            }, 'Sync'),
+            h('button.ib.halt', {
+              type: 'button',
+              title: 'Supprimer',
+              onclick: async () => {
+                await api('DELETE', `/api/stacks/git-sync/${encodeURIComponent(item.project)}`).catch(e => toast(e.message, 'err'));
+                load();
+              },
+            }, icon('trash')))))) : h('p.faint', 'Aucune stack synchronisée.'),
+      h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:8px' }, projIn, urlIn, branchIn, intIn, addBtn));
+  };
+  load();
 }

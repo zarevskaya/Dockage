@@ -15,7 +15,7 @@ const agents = require('./agents');
 const execWs = require('./exec-ws');
 
 const router = createRouter();
-for (const name of ['auth', 'containers', 'stacks', 'resources', 'registries', 'updates', 'images', 'backups', 'notify', 'ui', 'agents', 'cve']) require('./routes/' + name)(router);
+for (const name of ['auth', 'containers', 'stacks', 'resources', 'registries', 'updates', 'images', 'backups', 'notify', 'ui', 'agents', 'cve', 'tokens', 'webhooks', 'passkeys']) require('./routes/' + name)(router);
 
 const SECURITY_HEADERS = {
   'Content-Security-Policy': ["default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data:",
@@ -77,17 +77,20 @@ const server = http.createServer(async (req, res) => {
     // 2. Fichiers de l'interface.
     if (serveAsset(req, res, path)) return;
 
-    // 3. Toute requête qui modifie quelque chose doit venir de la page elle-même (protection CSRF en plus de SameSite).
-    if (!['GET', 'HEAD'].includes(req.method) && !sameOrigin(req)) return send(403, { error: 'Origine refusée' });
+    // 3. Toute requête qui modifie quelque chose doit venir de la page elle-même (protection CSRF en plus de SameSite),
+    //    sauf webhook public (/api/hooks/:id) ou authentification par jeton API (Bearer dk_...).
+    const apiToken = require('./tokens').verifyRequest(req);
+    const isPublicHook = req.method === 'POST' && /^\/api\/hooks\/[a-f0-9]{20}$/.test(path);
+    if (!['GET', 'HEAD'].includes(req.method) && !apiToken && !isPublicHook && !sameOrigin(req)) return send(403, { error: 'Origine refusée' });
 
     // 4. Route, session, corps de la requête.
     const sid = sessions.token(req);
     const found = router.match(req.method, path);
-    const loggedIn = sessions.authed(req);
+    const loggedIn = !!apiToken || sessions.authed(req);
     if (!found) return send(loggedIn ? 404 : 401);
     if (!found.route.public && !loggedIn) return send(401, {}, sid ? { 'Set-Cookie': sessions.clearCookie(req) } : {});
     const q = new URL(req.url, 'http://x').searchParams;
-    if (loggedIn && q.get('passive') !== '1') sessions.touch(sid);   // le rafraîchissement automatique ne compte pas comme activité
+    if (!apiToken && loggedIn && q.get('passive') !== '1') sessions.touch(sid);   // le rafraîchissement automatique ne compte pas comme activité
     let body = {};
     if (req.method === 'POST' || req.method === 'PUT') {
       if (!req.headers['content-type']?.startsWith('application/json')) return send(415);
@@ -128,7 +131,10 @@ function shutdown(signal) {
   agents.closeAll();
   server.close();
   server.closeAllConnections?.();
-  scheduler.stop(); flushLog();
+  scheduler.stop();
+  try { require('./events').stop(); } catch {}
+  try { require('./git-sync').stop(); } catch {}
+  flushLog();
   setTimeout(() => process.exit(0), 1000).unref();
 }
 process.on('SIGTERM', () => shutdown('SIGTERM'));
@@ -158,5 +164,11 @@ server.listen(PORT, async () => {
     if (cut.length) require('./notify').alert('interrupted', { title: `Mise à jour interrompue : ${cut.map(i => i.name).join(', ')}`, priority: 8,
       message: `Conteneur${cut.length > 1 ? 's' : ''} concerné${cut.length > 1 ? 's' : ''} : ${cut.map(i => i.name).join(', ')}.\nDockage s’est arrêté au milieu d’une mise à jour (coupure de courant, redémarrage…). Le service est peut-être à l’arrêt.\nOuvrez la page Conteneurs de Dockage : un bandeau propose de remettre l’ancien conteneur en place ou de garder la nouvelle version.` });
   } catch (e) { console.log(`  ATTENTION : ${e.message}`); }
-  if (process.env.NO_SCHEDULER !== '1') { scheduler.start(); require('./disks').watch((...a) => require('./notify').alert(...a)); require('./backup').watch(); }
+  if (process.env.NO_SCHEDULER !== '1') {
+    scheduler.start();
+    require('./disks').watch((...a) => require('./notify').alert(...a));
+    require('./backup').watch();
+    require('./events').start();
+    require('./git-sync').start();
+  }
 });

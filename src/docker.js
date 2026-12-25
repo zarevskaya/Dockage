@@ -111,8 +111,8 @@ function demux(tty, onLine) {
 }
 
 // Flux de journaux (suivi en direct) : renvoie la réponse HTTP de Docker, à lire avec demux().
-const logStream = (id, { tail = 300, follow = true, since, timestamps = true } = {}) =>
-  raw('GET', `/containers/${enc(id)}/logs?${q({ stdout: 1, stderr: 1, timestamps: timestamps ? 1 : 0, tail, follow: follow ? 1 : 0, since })}`, { timeout: 0 });
+const logStream = (id, { tail = 300, follow = true, since, until, timestamps = true } = {}) =>
+  raw('GET', `/containers/${enc(id)}/logs?${q({ stdout: 1, stderr: 1, timestamps: timestamps ? 1 : 0, tail, follow: follow ? 1 : 0, since, until })}`, { timeout: 0 });
 
 // Dernières lignes du journal d'un conteneur (texte), pour expliquer un échec.
 async function lastLogs(id, n = 30) {
@@ -222,8 +222,12 @@ function formatDockerError(e, hintFlag = '') {
   return e?.message || 'Erreur Docker';
 }
 
+// Flux d'événements Docker (GET /events).
+const eventsStream = ({ filters, since } = {}) =>
+  raw('GET', `/events?${q({ since, filters: filters ? JSON.stringify(filters) : undefined })}`, { timeout: 0 });
+
 module.exports = {
-  DockerError, api, raw, pull, splitRef, demux, logStream, lastLogs, exportImageStream, loadImageStream,
+  DockerError, api, raw, pull, splitRef, demux, logStream, lastLogs, eventsStream, exportImageStream, loadImageStream,
   execStart, formatDockerError,
   info: () => api('GET', '/info'),
   version: () => api('GET', '/version'),
@@ -231,7 +235,8 @@ module.exports = {
   inspect: id => api('GET', `/containers/${enc(id)}/json`),
   inspectImage: ref => api('GET', `/images/${enc(ref)}/json`),
   images: () => api('GET', '/images/json'),
-  removeImage: id => api('DELETE', `/images/${enc(id)}`),
+  removeImage: (id, force = false) => api('DELETE', `/images/${enc(id)}?${q({ force: force ? 1 : 0 })}`),
+  pruneBuildCache: (all = false) => api('POST', `/build/prune?${q({ all: all ? 1 : 0 })}`, { timeout: 120000 }),
   start: id => api('POST', `/containers/${enc(id)}/start`),
   stop: (id, t = 10) => api('POST', `/containers/${enc(id)}/stop?t=${t}`, { timeout: (t + 30) * 1000 }),
   restart: (id, t = 10) => api('POST', `/containers/${enc(id)}/restart?t=${t}`, { timeout: (t + 30) * 1000 }),
@@ -243,12 +248,14 @@ module.exports = {
   wait: (id, timeout = 300000) => api('POST', `/containers/${enc(id)}/wait`, { timeout }),
   create: (name, body) => api('POST', `/containers/create?${q({ name })}`, { body }),
   connect: (net, Container, EndpointConfig) => api('POST', `/networks/${enc(net)}/connect`, { body: { Container, EndpointConfig } }),
+  disconnect: (net, Container, Force = false) => api('POST', `/networks/${enc(net)}/disconnect`, { body: { Container, Force } }),
   networks: () => api('GET', '/networks'),
   inspectNetwork: id => api('GET', `/networks/${enc(id)}`),
   createNetwork: body => api('POST', '/networks/create', { body }),
   removeNetwork: id => api('DELETE', `/networks/${enc(id)}`),
   pruneNetworks: () => api('POST', '/networks/prune'),
   volumes: () => api('GET', '/volumes'),
+  inspectVolume: name => api('GET', `/volumes/${enc(name)}`),
   createVolume: body => api('POST', '/volumes/create', { body }),
   removeVolume: (name, force = false) => api('DELETE', `/volumes/${enc(name)}?${q({ force: force ? 1 : 0 })}`),
   pruneVolumes: () => api('POST', '/volumes/prune'),

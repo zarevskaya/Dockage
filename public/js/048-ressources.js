@@ -130,9 +130,34 @@ function paintResources() {
         h('div.c-rmeta.mono', n.subnet ? `${n.subnet}${n.gateway ? ` · ${n.gateway}` : ''}` : h('span.faint', '—')),
         h('div.rchips', n.containers?.length
           ? n.containers.slice(0, 5).map(c => h('span.chip', { title: c.ipv4 ? `${c.name} (${c.ipv4})` : c.name },
-              h('span.dot.' + safeDotState(c.state)), c.name, c.ipv4 ? h('span.faint.mono', ` ${c.ipv4}`) : null))
+              h('span.dot.' + safeDotState(c.state)), c.name, c.ipv4 ? h('span.faint.mono', ` ${c.ipv4}`) : null,
+              !ro ? h('button', {
+                type: 'button',
+                title: `Déconnecter ${c.name}`,
+                style: 'background:none;border:0;color:inherit;cursor:pointer;padding:0 0 0 4px;opacity:.65',
+                onclick: async e => {
+                  e.stopPropagation();
+                  if (!await confirmBox({ title: `Déconnecter ${c.name} de ${n.name} ?`, text: 'Le conteneur perdra l’accès à ce réseau.', ok: 'Déconnecter', danger: true })) return;
+                  try {
+                    await api('POST', `/api/networks/${encodeURIComponent(n.id)}/disconnect`, { containerId: c.id }, { node: n.nodeId || S.node });
+                    toast(`${c.name} déconnecté de ${n.name}`, 'ok');
+                    loadResources();
+                  } catch (err) { toast(err.message, 'err'); }
+                },
+              }, '×') : null))
           : h('span.faint', 'Aucun')),
-        h('div.ract', delBtn));
+        h('div.ract',
+          h('button.ib', {
+            type: 'button',
+            title: 'Inspecter JSON',
+            onclick: () => openInspectResourceModal('network', n.id, n.name, n.nodeId || S.node),
+          }, icon('logs')),
+          !ro ? h('button.ib', {
+            type: 'button',
+            title: 'Connecter un conteneur',
+            onclick: () => openConnectNetworkModal(n),
+          }, icon('plus')) : null,
+          delBtn));
     });
     fill(box, h('div.table.restable.glass', head, rows));
   } else {
@@ -174,7 +199,13 @@ function paintResources() {
         h('div.rchips', v.containers?.length
           ? v.containers.slice(0, 4).map(c => h('span.chip', h('span.dot.' + safeDotState(c.state)), c.name))
           : h('span.chip.warn', 'Orphelin')),
-        h('div.ract', delBtn));
+        h('div.ract',
+          h('button.ib', {
+            type: 'button',
+            title: 'Inspecter JSON',
+            onclick: () => openInspectResourceModal('volume', v.name, v.name, v.nodeId || S.node),
+          }, icon('logs')),
+          delBtn));
     });
     fill(box, h('div.table.restable.glass', head, rows));
   }
@@ -261,4 +292,45 @@ function openCreateVolumeModal() {
       h('div.acts', h('button.btn.ghost', { type: 'button', onclick: close }, 'Annuler'), h('button.btn.primary', { type: 'submit' }, icon('plus'), 'Créer'))));
   document.body.append(m);
   nameIn.focus();
+}
+
+async function openInspectResourceModal(kind, idOrName, label, nodeId) {
+  const pre = h('pre.mono', { style: 'max-height:60vh;overflow:auto;font-size:12px;white-space:pre-wrap;word-break:break-word' }, 'Chargement…');
+  const close = () => ov.remove();
+  const ov = h('div.overlay', { onclick: e => { if (e.target === ov) close(); } },
+    h('div.modal.glass', { style: 'max-width:720px;width:95vw' },
+      h('h3', `Inspect ${kind === 'network' ? 'réseau' : 'volume'} : ${label}`),
+      pre,
+      h('div.modal-actions', h('button.btn.ghost', { type: 'button', onclick: close }, 'Fermer'))));
+  document.body.append(ov);
+  try {
+    const url = kind === 'network' ? `/api/networks/${encodeURIComponent(idOrName)}` : `/api/volumes/${encodeURIComponent(idOrName)}`;
+    const data = await api('GET', url, undefined, { node: nodeId });
+    pre.textContent = JSON.stringify(data, null, 2);
+  } catch (e) { pre.textContent = `Erreur : ${e.message}`; }
+}
+
+function openConnectNetworkModal(net) {
+  const cIn = h('input.input.mono', { placeholder: 'Nom ou ID du conteneur' });
+  const close = () => ov.remove();
+  const go = h('button.btn.primary', {
+    type: 'button',
+    onclick: () => busy(go, async () => {
+      const val = cIn.value.trim();
+      if (!val) { toast('Indiquez un conteneur.', 'err'); return; }
+      try {
+        await api('POST', `/api/networks/${encodeURIComponent(net.id)}/connect`, { containerId: val }, { node: net.nodeId || S.node });
+        toast(`${val} connecté à ${net.name}`, 'ok');
+        close();
+        loadResources();
+      } catch (e) { toast(e.message, 'err'); }
+    }),
+  }, icon('plus'), 'Connecter');
+  const ov = h('div.overlay', { onclick: e => { if (e.target === ov) close(); } },
+    h('div.modal.glass',
+      h('h3', `Connecter un conteneur à ${net.name}`),
+      h('div.field', h('label', 'Conteneur'), cIn),
+      h('div.modal-actions', h('button.btn.ghost', { type: 'button', onclick: close }, 'Annuler'), go)));
+  document.body.append(ov);
+  cIn.focus();
 }
