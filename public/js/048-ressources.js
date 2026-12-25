@@ -297,11 +297,11 @@ function openCreateVolumeModal() {
 async function openInspectResourceModal(kind, idOrName, label, nodeId) {
   const pre = h('pre.mono', { style: 'max-height:60vh;overflow:auto;font-size:12px;white-space:pre-wrap;word-break:break-word' }, 'Chargement…');
   const close = () => ov.remove();
-  const ov = h('div.overlay', { onclick: e => { if (e.target === ov) close(); } },
-    h('div.modal.glass', { style: 'max-width:720px;width:95vw' },
+  const ov = h('div.modal', { role: 'dialog', 'aria-modal': 'true', onclick: e => { if (e.target === ov) close(); } },
+    h('div.box.glass', { style: 'width:min(720px,100%)' },
       h('h3', `Inspect ${kind === 'network' ? 'réseau' : 'volume'} : ${label}`),
       pre,
-      h('div.modal-actions', h('button.btn.ghost', { type: 'button', onclick: close }, 'Fermer'))));
+      h('div.acts', h('button.btn.ghost', { type: 'button', onclick: close }, 'Fermer'))));
   document.body.append(ov);
   try {
     const url = kind === 'network' ? `/api/networks/${encodeURIComponent(idOrName)}` : `/api/volumes/${encodeURIComponent(idOrName)}`;
@@ -326,11 +326,11 @@ function openConnectNetworkModal(net) {
       } catch (e) { toast(e.message, 'err'); }
     }),
   }, icon('plus'), 'Connecter');
-  const ov = h('div.overlay', { onclick: e => { if (e.target === ov) close(); } },
-    h('div.modal.glass',
+  const ov = h('div.modal', { role: 'dialog', 'aria-modal': 'true', onclick: e => { if (e.target === ov) close(); } },
+    h('div.box.glass',
       h('h3', `Connecter un conteneur à ${net.name}`),
       h('div.field', h('label', 'Conteneur'), cIn),
-      h('div.modal-actions', h('button.btn.ghost', { type: 'button', onclick: close }, 'Annuler'), go)));
+      h('div.acts', h('button.btn.ghost', { type: 'button', onclick: close }, 'Annuler'), go)));
   document.body.append(ov);
   cIn.focus();
 }

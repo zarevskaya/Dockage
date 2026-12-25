@@ -137,7 +137,7 @@ async function startApp({ afterLogin = false } = {}) {
   S.timers.push(schedulePoll(() => refreshOverview(true), 5000));
   S.timers.push(schedulePoll(() => refreshAgents(true), 10000));
   S.timers.push(schedulePoll(() => { if (S.page === 'conteneurs' || S.page === 'tableau-de-bord' || S.drawer) return refreshStats(); }, 3000));
-  S.timers.push(schedulePoll(() => { if (S.page === 'serveurs' && typeof refreshServersSummary === 'function') return refreshServersSummary(true); }, 5000));
+  S.timers.push(schedulePoll(() => { if (S.page === 'serveurs' && typeof refreshServersSummary === 'function') return refreshServersSummary(true); }, 3000));
   let jobTick = 0;
   S.timers.push(schedulePoll(() => {
     jobTick++;

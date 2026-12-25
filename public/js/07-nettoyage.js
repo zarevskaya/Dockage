@@ -34,11 +34,11 @@ function renderCleanup() {
 async function openAllImagesModal(cleanupBox) {
   const body = h('div', h('div.skel', { style: 'height:120px' }));
   const close = () => ov.remove();
-  const ov = h('div.overlay', { onclick: e => { if (e.target === ov) close(); } },
-    h('div.modal.glass', { style: 'max-width:760px;width:95vw' },
+  const ov = h('div.modal', { role: 'dialog', 'aria-modal': 'true', onclick: e => { if (e.target === ov) close(); } },
+    h('div.box.glass', { style: 'width:min(760px,100%);max-height:85vh;display:flex;flex-direction:column;gap:12px' },
       h('h3', 'Toutes les images Docker'),
       body,
-      h('div.modal-actions', h('button.btn.ghost', { type: 'button', onclick: close }, 'Fermer'))));
+      h('div.acts', h('button.btn.ghost', { type: 'button', onclick: close }, 'Fermer'))));
   document.body.append(ov);
 
   const load = async () => {
@@ -90,12 +90,12 @@ function openPullImageModal(box) {
     });
   };
   const goBtn = h('button.btn.primary', { type: 'button', onclick: submit }, icon('arrow-down'), 'Télécharger');
-  const ov = h('div.overlay', { onclick: e => { if (e.target === ov) close(); } },
-    h('div.modal.glass',
+  const ov = h('div.modal', { role: 'dialog', 'aria-modal': 'true', onclick: e => { if (e.target === ov) close(); } },
+    h('div.box.glass',
       h('h3', 'Télécharger une image Docker'),
       h('p.faint', 'Tire une image depuis le registre configuré (Docker Hub, GHCR, registre privé…).'),
       h('div.field', h('label', 'Image & tag'), input),
-      h('div.modal-actions', h('button.btn.ghost', { type: 'button', onclick: close }, 'Annuler'), goBtn)));
+      h('div.acts', h('button.btn.ghost', { type: 'button', onclick: close }, 'Annuler'), goBtn)));
   document.body.append(ov);
   input.focus();
 }

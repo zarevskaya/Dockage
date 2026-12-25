@@ -84,7 +84,7 @@ function serverMetricsBlock(s) {
       h('div',
         h('b', hasCpu ? pct(s.cpuPct) : '—'),
         h('span.faint', s.cpus ? plural(s.cpus, 'cœur', 'cœurs') : 'mesure…'))),
-    s.cpuHistory?.length > 1 ? h('div.srvspark', sparkline(s.cpuHistory, { height: 22, max: 10 })) : null);
+    s.cpuHistory?.length > 1 ? h('div.srvspark', sparkline(s.cpuHistory, { height: 22, max: 10, id: `srv-cpu-${String(s.id).replace(/[^a-zA-Z0-9_-]/g, '')}` })) : null);
 
   const memBox = h('div.srvstat',
     h('div.srvstat-lbl', icon('mem'), 'Mémoire'),
@@ -93,7 +93,7 @@ function serverMetricsBlock(s) {
       h('div',
         h('b', hasMem ? pct(s.memPct) : (s.memUsed ? bytes(s.memUsed) : '—')),
         h('span.faint', s.memUsed && s.memTotal ? `${bytes(s.memUsed)} / ${bytes(s.memTotal, 0)}` : s.memTotal ? bytes(s.memTotal, 0) : 'mesure…'))),
-    s.memHistory?.length > 1 ? h('div.srvspark', sparkline(s.memHistory, { height: 22, max: (s.memTotal || 1) / 10 })) : null);
+    s.memHistory?.length > 1 ? h('div.srvspark', sparkline(s.memHistory, { height: 22, max: (s.memTotal || 1) / 10, id: `srv-mem-${String(s.id).replace(/[^a-zA-Z0-9_-]/g, '')}` })) : null);
 
   const diskBox = h('div.srvstat',
     h('div.srvstat-lbl', icon('layers'), 'Disques'),

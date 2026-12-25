@@ -546,8 +546,8 @@ function openEditContainerModal(c, detail, targetNode) {
       } catch (e) { toast(e.message, 'err'); }
     }),
   }, icon('check'), 'Appliquer & recréer');
-  const ov = h('div.overlay', { onclick: e => { if (e.target === ov) close(); } },
-    h('div.modal.glass',
+  const ov = h('div.modal', { role: 'dialog', 'aria-modal': 'true', onclick: e => { if (e.target === ov) close(); } },
+    h('div.box.glass', { style: 'width:min(540px,100%)' },
       h('h3', `Éditer ${c.name}`),
       h('p.faint', 'Recrée le conteneur avec ces nouveaux paramètres (rollback automatique en cas d’échec).'),
       h('div.field', h('label', 'Politique de redémarrage'), rpSel),
@@ -555,6 +555,6 @@ function openEditContainerModal(c, detail, targetNode) {
         h('div.field', { style: 'flex:1' }, h('label', 'Limite RAM (Mo)'), memIn),
         h('div.field', { style: 'flex:1' }, h('label', 'Limite CPU (cœurs)'), cpuIn)),
       h('div.field', h('label', 'Variables d’environnement (optionnel)'), envTa),
-      h('div.modal-actions', h('button.btn.ghost', { type: 'button', onclick: close }, 'Annuler'), saveBtn)));
+      h('div.acts', h('button.btn.ghost', { type: 'button', onclick: close }, 'Annuler'), saveBtn)));
   document.body.append(ov);
 }
