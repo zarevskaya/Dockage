@@ -321,10 +321,13 @@ module.exports = router => {
         },
       };
       const created = await docker.create(helperName, helperBody);
+      db.pendingSelfUpdate = { name: core.nameOf(me), from: meInfo.Image, to: pulled.Id, at: Date.now() };
+      save();
       await docker.start(created.Id);
       audit(req, 'auto-mise à jour de Dockage lancée', `${meInfo.Image.slice(7, 19)} → ${pulled.Id.slice(7, 19)}`, 'ok');
       send(200, { updating: true, from: meInfo.Image, to: pulled.Id, helperId: created.Id, bootId: core.BOOT_ID });
     } catch (e) {
+      if (db.pendingSelfUpdate) { delete db.pendingSelfUpdate; save(); }
       audit(req, 'auto-mise à jour de Dockage échouée', e.message, 'err');
       send(502, { error: e.message });
     } finally {

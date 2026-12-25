@@ -149,6 +149,17 @@ server.listen(PORT, async () => {
   try {
     const v = await docker.version(); console.log(`  Docker ${v.Version} joignable`);
     const list = await docker.containers();
+    // Si une auto-mise à jour vient d'aboutir, marque immédiatement Dockage « à jour » sans attendre le 1er check (20 s).
+    const { db, save } = require('./store');
+    if (db.pendingSelfUpdate && typeof db.pendingSelfUpdate === 'object') {
+      const me = list.find(c => c.Labels?.['dockage.self']);
+      const target = db.pendingSelfUpdate;
+      if (me && me.ImageID === target.to) {
+        require('./checks').markUpdated(target.name || (me.Names?.[0] || '').replace(/^\//, ''));
+      }
+      delete db.pendingSelfUpdate;
+      save();
+    }
     // Nettoie les éventuels helpers d'auto-mise à jour terminés (laissés sans AutoRemove pour pouvoir lire leurs logs en cas d'erreur).
     setTimeout(async () => {
       try {
