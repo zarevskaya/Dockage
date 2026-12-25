@@ -1,22 +1,37 @@
 'use strict';
-/* Édition d'un conteneur existant (variables d'environnement, ports publiés, politique de redémarrage,
-   limites CPU/RAM) suivie d'une recréation sécurisée avec conservation du reste de la configuration. */
+/* Édition d'un conteneur existant (variables d'environnement fusionnées par clé, ports publiés,
+   politique de redémarrage, limites CPU/RAM) suivie d'une recréation sécurisée avec rollback automatique. */
 const docker = require('./docker');
-const { createConfig } = require('./recreate');
-const { sleep, blocker, SELF_LABELS } = require('./core');
+const { createConfig, health } = require('./recreate');
+const { blocker, SELF_LABELS } = require('./core');
 
-function parseEnvList(env) {
-  if (!Array.isArray(env)) return null;
-  const out = [];
-  for (const line of env) {
-    const s = String(line || '');
-    if (!s || !s.includes('=')) continue;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const TEST_TIMING = process.env.DOCKAGE_TEST_TIMING === '1' ? { poll: 20, grace: 80, healthMax: 500 } : {};
+
+function mergeEnvList(currentEnv, patchEnv) {
+  if (!Array.isArray(patchEnv)) return currentEnv;
+  const map = new Map();
+  for (const entry of currentEnv || []) {
+    const s = String(entry || '');
     const eq = s.indexOf('=');
+    if (eq > 0) map.set(s.slice(0, eq), s.slice(eq + 1));
+  }
+  for (const raw of patchEnv) {
+    const s = String(raw || '').trim();
+    if (!s) continue;
+    // Syntaxe « -CLE » pour retirer explicitement une variable existante
+    if (s.startsWith('-') && !s.includes('=')) {
+      const rmKey = s.slice(1).trim();
+      if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(rmKey)) map.delete(rmKey);
+      continue;
+    }
+    const eq = s.indexOf('=');
+    if (eq <= 0) continue;
     const key = s.slice(0, eq).trim();
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
-    out.push(`${key}=${s.slice(eq + 1)}`);
+    map.set(key, s.slice(eq + 1));
   }
-  return out;
+  return [...map.entries()].map(([k, v]) => `${k}=${v}`);
 }
 
 function parsePortBindings(ports) {
@@ -46,12 +61,13 @@ async function editAndRecreate(info, patch = {}, { selfLabels = SELF_LABELS, tim
   if (why) throw Object.assign(new Error(`Édition impossible : ${why}`), { status: 409 });
 
   const name = String(info.Name || '').replace(/^\//, '');
-  const body = createConfig(info, info.Image);
+  let oldImage = null;
+  try { oldImage = await docker.inspectImage(info.Image); } catch {}
+  const { body, networks } = createConfig(info, oldImage);
 
-  // Env
+  // Env : fusion non destructive (les variables existantes non citées sont préservées)
   if (patch.env !== undefined) {
-    const nextEnv = parseEnvList(patch.env);
-    if (nextEnv) body.Env = nextEnv;
+    body.Env = mergeEnvList(body.Env, patch.env);
   }
 
   // RestartPolicy
@@ -67,7 +83,7 @@ async function editAndRecreate(info, patch = {}, { selfLabels = SELF_LABELS, tim
   if (patch.ports !== undefined) {
     const parsed = parsePortBindings(patch.ports);
     if (parsed) {
-      body.ExposedPorts = parsed.exposed;
+      body.ExposedPorts = { ...(body.ExposedPorts || {}), ...parsed.exposed };
       body.HostConfig = body.HostConfig || {};
       body.HostConfig.PortBindings = parsed.bindings;
     }
@@ -87,10 +103,8 @@ async function editAndRecreate(info, patch = {}, { selfLabels = SELF_LABELS, tim
 
   const backupName = `${name}-dockage-edit-old`;
   const wasRunning = !!info.State?.Running;
-  const nets = Object.entries(info.NetworkSettings?.Networks || {});
 
-  // 1. Arrêt et renommage temporaire de l'ancien conteneur
-  if (wasRunning) await docker.stop(info.Id, 15).catch(() => {});
+  if (wasRunning) await docker.stop(info.Id, info.Config?.StopTimeout ?? 15).catch(() => {});
   await docker.remove(backupName, true).catch(() => {});
   await docker.rename(info.Id, backupName);
 
@@ -98,27 +112,31 @@ async function editAndRecreate(info, patch = {}, { selfLabels = SELF_LABELS, tim
   try {
     const created = await docker.create(name, body);
     newId = created.Id;
-    // Reconnecter aux réseaux secondaires
-    const primaryNet = body.HostConfig?.NetworkMode;
-    for (const [netName, netInfo] of nets) {
-      if (netName === primaryNet || netName === 'none' || netName === 'host') continue;
-      const ep = {};
-      if (Array.isArray(netInfo.Aliases) && netInfo.Aliases.length) ep.Aliases = netInfo.Aliases;
-      await docker.connect(netName, newId, ep).catch(() => {});
+    for (const n of networks) {
+      await docker.connect(n.name, newId, n.endpoint);
     }
     if (wasRunning) {
       await docker.start(newId);
-      await sleep(timing.grace ?? 400);
+      const t = { ...TEST_TIMING, ...timing };
+      const since = Date.now();
+      const poll = t.poll ?? 250;
+      const checkTiming = { grace: t.grace ?? 1500, healthMax: t.healthMax ?? 30000 };
+      for (;;) {
+        await sleep(poll);
+        const verdict = health(await docker.inspect(newId), since, Date.now(), checkTiming);
+        if (verdict === 'ok') break;
+        if (verdict !== 'wait') throw new Error(`le conteneur recréé ${verdict}`);
+      }
     }
     await docker.remove(backupName, true).catch(() => {});
     return { name, newId };
   } catch (e) {
-    // Rollback complet en cas d'erreur
     if (newId) await docker.remove(newId, true).catch(() => {});
+    else await docker.remove(name, true).catch(() => {});
     await docker.rename(info.Id, name).catch(() => {});
     if (wasRunning) await docker.start(info.Id).catch(() => {});
     throw e;
   }
 }
 
-module.exports = { editAndRecreate, parseEnvList, parsePortBindings };
+module.exports = { editAndRecreate, mergeEnvList, parsePortBindings };

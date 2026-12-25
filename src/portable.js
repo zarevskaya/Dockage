@@ -78,8 +78,16 @@ function buildPayload() {
   const curNotify = db.notify || {};
   const g = curNotify.gotify || {};
   const m = curNotify.email || {};
+  const nt = curNotify.ntfy || {};
+  const dc = curNotify.discord || {};
+  const tg = curNotify.telegram || {};
+  const wh = curNotify.webhook || {};
   const gotifyToken = g.secret ? (secrets.open(g.secret, 'gotify') || '') : '';
   const emailPass = m.secret ? (secrets.open(m.secret, 'email') || '') : '';
+  const ntfyToken = nt.secret ? (secrets.open(nt.secret, 'ntfy') || '') : '';
+  const discordUrl = dc.secret ? (secrets.open(dc.secret, 'discord') || '') : '';
+  const telegramToken = tg.secret ? (secrets.open(tg.secret, 'telegram') || '') : '';
+  const webhookToken = wh.secret ? (secrets.open(wh.secret, 'webhook') || '') : '';
 
   const notifySection = {
     gotify: { enabled: !!g.enabled, url: g.url || '', ...(gotifyToken ? { token: gotifyToken } : {}) },
@@ -93,8 +101,17 @@ function buildPayload() {
       to: Array.isArray(m.to) ? m.to.slice(0, 10) : [],
       ...(emailPass ? { pass: emailPass } : {}),
     },
+    ntfy: { enabled: !!nt.enabled, url: nt.url || '', ...(ntfyToken ? { token: ntfyToken } : {}) },
+    discord: { enabled: !!dc.enabled, ...(discordUrl ? { url: discordUrl } : {}) },
+    telegram: { enabled: !!tg.enabled, chatId: tg.chatId || '', ...(telegramToken ? { token: telegramToken } : {}) },
+    webhook: { enabled: !!wh.enabled, url: wh.url || '', ...(webhookToken ? { token: webhookToken } : {}) },
     events: notify.view().events,
   };
+
+  const registriesList = (Array.isArray(db.registries) ? db.registries : []).slice(0, 32).map(r => {
+    const pass = r.passwordEnc ? (secrets.open(r.passwordEnc, 'reg:' + r.host) || '') : '';
+    return { host: r.host, username: r.username, ...(pass ? { password: pass } : {}) };
+  }).filter(r => r.host && r.username);
 
   return {
     exportedAt: Date.now(),
@@ -102,6 +119,10 @@ function buildPayload() {
     sections: {
       agents: agentsList,
       auto: autoList,
+      autoAgents: db.autoAgents && typeof db.autoAgents === 'object' ? db.autoAgents : {},
+      pins: db.pins && typeof db.pins === 'object' ? db.pins : {},
+      registries: registriesList,
+      gitSync: Array.isArray(db.gitSync) ? db.gitSync.slice(0, 64) : [],
       schedule: {
         checkHours: settings.get().checkHours,
         autoTime: settings.forDisplay().autoTime,
@@ -250,9 +271,21 @@ function validateAndSanitizePayload(raw) {
     out.sections.startPage = s.startPage;
   }
 
-  // Alertes
+  // Alertes, registres, épinglages, autoAgents & gitSync
   if (s.notify && typeof s.notify === 'object') {
     out.sections.notify = s.notify;
+  }
+  if (s.autoAgents && typeof s.autoAgents === 'object' && !Array.isArray(s.autoAgents)) {
+    out.sections.autoAgents = s.autoAgents;
+  }
+  if (s.pins && typeof s.pins === 'object' && !Array.isArray(s.pins)) {
+    out.sections.pins = s.pins;
+  }
+  if (Array.isArray(s.registries)) {
+    out.sections.registries = s.registries.slice(0, 32);
+  }
+  if (Array.isArray(s.gitSync)) {
+    out.sections.gitSync = s.gitSync.slice(0, 64);
   }
 
   return out;
@@ -358,6 +391,48 @@ async function applyBundle(rawBundle, passphrase, select = {}) {
   if (pick.auto) {
     db.auto = Object.create(null);
     for (const name of s.auto) db.auto[name] = true;
+    if (s.autoAgents && typeof s.autoAgents === 'object') {
+      const nextAa = Object.create(null);
+      for (const [nid, map] of Object.entries(s.autoAgents)) {
+        if (!agents.AGENT_ID_RE.test(nid) || !map || typeof map !== 'object') continue;
+        nextAa[nid] = Object.create(null);
+        for (const [cname, on] of Object.entries(map)) {
+          if (on && NAME_RE.test(cname)) nextAa[nid][cname] = true;
+        }
+      }
+      db.autoAgents = nextAa;
+    }
+    if (s.pins && typeof s.pins === 'object') {
+      const pinsMod = require('./pins');
+      for (const [nid, map] of Object.entries(s.pins)) {
+        if ((nid !== 'local' && !agents.AGENT_ID_RE.test(nid)) || !map || typeof map !== 'object') continue;
+        for (const [cname, p] of Object.entries(map)) {
+          if (NAME_RE.test(cname) && p && pinsMod.VALID_MODES.has(p.mode)) {
+            try { pinsMod.setPin(cname, { mode: p.mode, note: p.note || '' }, nid); } catch {}
+          }
+        }
+      }
+    }
+    if (Array.isArray(s.registries) && s.registries.length) {
+      if (secrets.available()) {
+        const regMod = require('./registries');
+        for (const r of s.registries) {
+          if (r && r.host && r.username && r.password) {
+            try { regMod.upsert({ host: r.host, username: r.username, password: r.password }); } catch {}
+          }
+        }
+      } else {
+        warnings.push('SECRET_KEY absente : les identifiants de registres privés n’ont pas pu être restaurés.');
+      }
+    }
+    if (Array.isArray(s.gitSync) && s.gitSync.length) {
+      const gsMod = require('./git-sync');
+      for (const g of s.gitSync) {
+        if (g && g.project && g.repoUrl) {
+          try { gsMod.upsert(g); } catch {}
+        }
+      }
+    }
     save();
     restored.push(`conteneurs Auto (${s.auto.length})`);
   }
@@ -403,7 +478,12 @@ async function applyBundle(rawBundle, passphrase, select = {}) {
     if (emailBody.enabled && emailBody.user && !emailBody.pass) emailBody.enabled = false;
     if (gotifyBody.enabled && (!gotifyBody.url || !gotifyBody.token)) gotifyBody.enabled = false;
     try {
-      notify.setConfig({ gotify: gotifyBody, email: emailBody, events: n.events || {} });
+      const extra = {};
+      if (n.ntfy && typeof n.ntfy === 'object') extra.ntfy = { enabled: !!n.ntfy.enabled && (!n.ntfy.token || hasKey), url: n.ntfy.url || '', ...(n.ntfy.token && hasKey ? { token: n.ntfy.token } : {}) };
+      if (n.discord && typeof n.discord === 'object') extra.discord = { enabled: !!n.discord.enabled && (!!n.discord.url && hasKey), ...(n.discord.url && hasKey ? { url: n.discord.url } : {}) };
+      if (n.telegram && typeof n.telegram === 'object') extra.telegram = { enabled: !!n.telegram.enabled && (!!n.telegram.token && hasKey), chatId: n.telegram.chatId || '', ...(n.telegram.token && hasKey ? { token: n.telegram.token } : {}) };
+      if (n.webhook && typeof n.webhook === 'object') extra.webhook = { enabled: !!n.webhook.enabled, url: n.webhook.url || '', ...(n.webhook.token && hasKey ? { token: n.webhook.token } : {}) };
+      notify.setConfig({ gotify: gotifyBody, email: emailBody, ...extra, events: n.events || {} });
       restored.push('alertes');
     } catch (e) {
       warnings.push(`Alertes non restaurées (${e.message})`);

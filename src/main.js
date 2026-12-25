@@ -79,8 +79,20 @@ const server = http.createServer(async (req, res) => {
 
     // 3. Toute requête qui modifie quelque chose doit venir de la page elle-même (protection CSRF en plus de SameSite),
     //    sauf webhook public (/api/hooks/:id) ou authentification par jeton API (Bearer dk_...).
-    const apiToken = require('./tokens').verifyRequest(req);
+    const ip = clientIp(req);
+    const lim = sessions.limiter(ip);
+    const tokensMod = require('./tokens');
     const isPublicHook = req.method === 'POST' && /^\/api\/hooks\/[a-f0-9]{20}$/.test(path);
+    let apiToken = null;
+    if (!isPublicHook && tokensMod.hasBearerHeader(req)) {
+      if (!lim.attempt()) return send(429, { error: 'Trop d’essais, réessayez dans 15 minutes' });
+      apiToken = tokensMod.verifyRequest(req);
+      if (!apiToken) {
+        lim.failed();
+        return send(401, { error: 'Jeton API invalide ou expiré' });
+      }
+      lim.succeeded();
+    }
     if (!['GET', 'HEAD'].includes(req.method) && !apiToken && !isPublicHook && !sameOrigin(req)) return send(403, { error: 'Origine refusée' });
 
     // 4. Route, session, corps de la requête.
@@ -89,18 +101,21 @@ const server = http.createServer(async (req, res) => {
     const loggedIn = !!apiToken || sessions.authed(req);
     if (!found) return send(loggedIn ? 404 : 401);
     if (!found.route.public && !loggedIn) return send(401, {}, sid ? { 'Set-Cookie': sessions.clearCookie(req) } : {});
+    if (apiToken && !found.route.public && !tokensMod.isRouteAllowedForToken(apiToken, req.method, path)) {
+      return send(403, { error: apiToken.scope === 'read' ? 'Jeton API en lecture seule' : 'Route réservée à une session administrateur interactive' });
+    }
     const q = new URL(req.url, 'http://x').searchParams;
     if (!apiToken && loggedIn && q.get('passive') !== '1') sessions.touch(sid);   // le rafraîchissement automatique ne compte pas comme activité
     let body = {};
-    if (req.method === 'POST' || req.method === 'PUT') {
-      if (!req.headers['content-type']?.startsWith('application/json')) return send(415);
+    const hasJsonCt = !!req.headers['content-type']?.startsWith('application/json');
+    if (req.method === 'POST' || req.method === 'PUT' || (req.method === 'DELETE' && hasJsonCt)) {
+      if (!hasJsonCt) return send(415);
       const slow = setTimeout(() => req.destroy(), 30e3);
       try { body = await readJson(req, found.route.maxBody || BODY_MAX); } finally { clearTimeout(slow); }
       if (body === null) return send(413, { error: 'Requête trop volumineuse' }, { Connection: 'close' });
       if (!body || typeof body !== 'object' || Array.isArray(body)) body = {};
     }
-    const ip = clientIp(req);
-    await found.route.handler({ req, res, send, body, q, path, params: found.params, ip, sid, ...sessions.limiter(ip) });
+    await found.route.handler({ req, res, send, body, q, path, params: found.params, ip, sid, ...lim });
   } catch (e) {
     if (res.headersSent) return res.destroy();
     const st = e?.status >= 400 && e.status < 500 ? e.status : 500;

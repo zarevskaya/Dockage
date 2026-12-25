@@ -44,7 +44,7 @@ const fill = (el, ...kids) => add(clear(el), kids);
 function nodeUrl(url, explicitNode) {
   const node = explicitNode !== undefined ? explicitNode : (typeof S !== 'undefined' ? S.node : null);
   if (!node || node === 'local') return url;
-  if (!/^\/api\/(overview|stats|host|disks|containers\/|stacks(\/|$)|networks(\/|$)|volumes(\/|$)|updates\/|jobs|images\/|cve(\/|$))/.test(url)) return url;
+  if (!/^\/api\/(overview|stats|host|disks|containers\/|stacks(\/|$)|networks(\/|$)|volumes(\/|$)|updates\/|jobs|images(\/|$)|cve(\/|$))/.test(url)) return url;
   return url + (url.includes('?') ? '&' : '?') + 'node=' + encodeURIComponent(node);
 }
 

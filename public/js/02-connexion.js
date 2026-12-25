@@ -154,6 +154,37 @@ async function showAuth() {
   otpField.append(h('p.hint', { style: 'margin:2px 0 0' }, 'Téléphone indisponible ? Saisissez un de vos codes de secours.'));
   otpField.hidden = true;
   const go = h('button.btn.primary.lg.block', { type: 'submit' }, 'Se connecter');
+  const pkSupported = !!(st.passkeys && window.PublicKeyCredential && navigator.credentials?.get);
+  const pkBtn = pkSupported ? h('button.btn.lg.block', {
+    type: 'button',
+    style: 'margin-top:8px',
+    onclick: () => busy(pkBtn, async () => {
+      err.textContent = '';
+      try {
+        const toB64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+        const fromB64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+        const start = await api('POST', '/api/passkeys/auth/start', {});
+        const pk = start.publicKey;
+        const assertion = await navigator.credentials.get({
+          publicKey: {
+            ...pk,
+            challenge: fromB64u(pk.challenge),
+            allowCredentials: (pk.allowCredentials || []).map(c => ({ ...c, id: fromB64u(c.id) })),
+          },
+        });
+        await api('POST', '/api/passkeys/auth/finish', {
+          challengeId: start.challengeId,
+          credId: toB64u(assertion.rawId),
+          authenticatorData: toB64u(assertion.response.authenticatorData),
+          clientDataJSON: toB64u(assertion.response.clientDataJSON),
+          signature: toB64u(assertion.response.signature),
+        });
+        startApp({ afterLogin: true });
+      } catch (x) {
+        if (x?.name !== 'NotAllowedError') err.textContent = x.message || 'Échec de connexion Passkey';
+      }
+    }),
+  }, icon('key'), 'Se connecter avec une Passkey') : null;
   const form = h('form', { onsubmit: async e => {
     e.preventDefault(); err.textContent = '';
     const asking = !otpField.hidden;
@@ -166,7 +197,7 @@ async function showAuth() {
         } else { err.textContent = x.message; pw.select?.(); }
       }
     });
-  } }, field('Identifiant', user), field('Mot de passe', pw), otpField, err, go);
+  } }, field('Identifiant', user), field('Mot de passe', pw), otpField, err, go, pkBtn);
   app.append(h('div.auth', h('div.auth-card.glass', logoSvg('auth-logo'), h('h1.grad-text#login-brand-name', brandName()),
     h('p.sub#login-brand-sub', brandSub('Vos conteneurs, à jour, sans effort.')), form)));
   user.focus();

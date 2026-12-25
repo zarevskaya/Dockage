@@ -31,20 +31,40 @@ function token(req) {
   }
   return isHttps(req) ? jar.get('__Host-dsid') : jar.get('dsid') ?? jar.get('__Host-dsid');
 }
-const authed = req => !expired(sessions.get(token(req)));
+const sidHashOf = sid => crypto.createHash('sha256').update('dockage-self-sid:' + String(sid || '')).digest('hex');
+let pendingRestore = null; // { sidHash, at, device, until }
+
+const authed = req => {
+  const sid = token(req);
+  if (sid && pendingRestore) {
+    if (Date.now() > pendingRestore.until) {
+      pendingRestore = null;
+    } else if (crypto.timingSafeEqual(Buffer.from(sidHashOf(sid), 'hex'), Buffer.from(pendingRestore.sidHash, 'hex'))) {
+      const pr = pendingRestore;
+      pendingRestore = null;
+      const now = Date.now();
+      const s = { at: Number(pr.at) || now, seen: now, device: pr.device || null };
+      if (!expired(s, now)) sessions.set(sid, s);
+    }
+  }
+  return !expired(sessions.get(sid));
+};
 const alive = sid => !!sid && !expired(sessions.get(sid));
 const touch = sid => { const s = sessions.get(sid); if (s && !expired(s)) s.seen = Date.now(); };
 const snapshot = sid => {
   const s = sessions.get(sid);
-  if (!s || expired(s)) return null;
-  return { sid, at: s.at, seen: s.seen, device: s.device || null };
+  if (!s || expired(s) || !/^[a-f0-9]{64}$/.test(String(sid || ''))) return null;
+  // Ne retourne JAMAIS le sid en clair : uniquement son empreinte SHA-256 salée.
+  return { sidHash: sidHashOf(sid), at: s.at, device: s.device || null };
 };
 const restore = snap => {
-  if (!snap || typeof snap.sid !== 'string' || !/^[a-f0-9]{64}$/.test(snap.sid)) return false;
-  const now = Date.now();
-  const s = { at: Number(snap.at) || now, seen: now, device: snap.device || null };
-  if (expired(s, now)) return false;
-  sessions.set(snap.sid, s);
+  if (!snap || typeof snap.sidHash !== 'string' || !/^[a-f0-9]{64}$/.test(snap.sidHash)) return false;
+  pendingRestore = {
+    sidHash: snap.sidHash,
+    at: Number(snap.at) || Date.now(),
+    device: snap.device || null,
+    until: Date.now() + 5 * 60 * 1000,
+  };
   return true;
 };
 

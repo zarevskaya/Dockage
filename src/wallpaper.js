@@ -82,9 +82,14 @@ function serve(slot, req, res) {
     res.end();
     return;
   }
-  const buf = fs.readFileSync(fileOf(slot));
-  res.writeHead(200, { ...headers, 'Content-Length': buf.length });
-  res.end(req.method === 'HEAD' ? undefined : buf);
+  const file = fileOf(slot);
+  let size = 0;
+  try { size = fs.statSync(file).size; } catch { res.writeHead(404, { 'Cache-Control': 'no-store' }); res.end(); return; }
+  res.writeHead(200, { ...headers, 'Content-Length': size });
+  if (req.method === 'HEAD') { res.end(); return; }
+  const stream = fs.createReadStream(file);
+  stream.on('error', () => { try { res.destroy(); } catch {} });
+  stream.pipe(res);
 }
 
 module.exports = { MAX, typeOf, decode, install, remove, current, serve };

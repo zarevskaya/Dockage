@@ -309,6 +309,35 @@ async function paintRegistriesSettings() {
     h('div', { style: 'margin-top:14px' }, form));
 }
 
+function askAdminCredentialsModal(title, okLabel = 'Confirmer') {
+  return new Promise(resolve => {
+    const pw = h('input.input', { type: 'password', autocomplete: 'current-password', required: true, placeholder: 'Mot de passe de Dockage' });
+    const code = h('input.input.code', { autocomplete: 'one-time-code', inputmode: 'numeric', placeholder: 'Code 2FA ou code de secours', maxlength: 24 });
+    const codeField = h('div.field', h('label', 'Code de double authentification'), code);
+    codeField.hidden = true;
+    const done = val => { m.remove(); document.removeEventListener('keydown', onKey); resolve(val); };
+    const onKey = e => { if (e.key === 'Escape') done(null); };
+    const form = h('form.box.glass', {
+      onsubmit: e => {
+        e.preventDefault();
+        done({ password: pw.value, ...(!codeField.hidden && code.value.trim() ? { code: code.value.trim() } : {}) });
+      },
+    },
+      h('h3', icon('lock'), ' ', title),
+      h('p.faint', 'Confirmez votre identité administrateur pour effectuer cette opération.'),
+      h('div.field', h('label', 'Mot de passe'), pw),
+      codeField,
+      h('div.acts',
+        h('button.btn.ghost', { type: 'button', onclick: () => done(null) }, 'Annuler'),
+        h('button.btn.primary', { type: 'submit' }, okLabel)));
+    const m = h('div.modal', { role: 'dialog', 'aria-modal': 'true', onclick: e => { if (e.target === m) done(null); } }, form);
+    document.addEventListener('keydown', onKey);
+    document.body.append(m);
+    pw.focus();
+    api('GET', '/api/2fa').then(st => { if (st?.enabled && codeField.isConnected) codeField.hidden = false; }).catch(() => {});
+  });
+}
+
 async function paintStacksDirsSettings() {
   const card = $('#cardstacksdirs');
   if (!card) return;
@@ -319,14 +348,18 @@ async function paintStacksDirsSettings() {
   const err = h('p.error');
   const saveBtn = h('button.btn.primary.sm', { type: 'submit' }, 'Enregistrer');
   const resetBtn = h('button.btn.sm.ghost', { type: 'button', onclick: async () => {
-    try { const r = await api('POST', '/api/stacks/dirs/reset', {}); inp.value = (r.dirs || []).join(', '); toast('Répertoires : retour au .env', 'ok'); }
+    const creds = await askAdminCredentialsModal('Réinitialiser STACKS_DIRS');
+    if (!creds) return;
+    try { const r = await api('POST', '/api/stacks/dirs/reset', creds); inp.value = (r.dirs || []).join(', '); toast('Répertoires : retour au .env', 'ok'); }
     catch (e) { err.textContent = e.message; }
   } }, 'Revenir au .env');
   const form = h('form', { onsubmit: async e => {
     e.preventDefault(); err.textContent = '';
+    const creds = await askAdminCredentialsModal('Modifier STACKS_DIRS');
+    if (!creds) return;
     const list = inp.value.split(/[,:\n]+/).map(x => x.trim()).filter(Boolean);
     await busy(saveBtn, async () => {
-      try { const r = await api('PUT', '/api/stacks/dirs', { dirs: list }); inp.value = (r.dirs || []).join(', '); toast('Dossiers de stacks enregistrés', 'ok'); }
+      try { const r = await api('PUT', '/api/stacks/dirs', { dirs: list, ...creds }); inp.value = (r.dirs || []).join(', '); toast('Dossiers de stacks enregistrés', 'ok'); }
       catch (x) { err.textContent = x.message; }
     });
   } },
@@ -341,7 +374,6 @@ async function paintStacksDirsSettings() {
 
 function settingsDockage(body) {
   body.append(
-    h('div.card.glass#cardlang'),
     h('div.card.glass', h('h3', icon('update'), 'Version de Dockage'), h('div#selfinfo', h('div.skel', { style: 'height:40px' }))),
     h('div.card.glass#cardtokens', h('h3', icon('key'), 'Jetons API (PAT)'), h('div.skel', { style: 'height:40px' })),
     h('div.card.glass#cardwebhooks', h('h3', icon('bolt'), 'Webhooks GitOps'), h('div.skel', { style: 'height:40px' })),
@@ -349,7 +381,6 @@ function settingsDockage(body) {
     h('div.card.glass#cardportable'),
     h('div.card.glass#cardbackups', h('h3', icon('layers'), 'Sauvegardes des réglages'), h('div.skel', { style: 'height:60px' })),
   );
-  paintLangSettings();
   paintSelf();
   paintTokensSettings();
   paintWebhooksSettings();
@@ -358,53 +389,49 @@ function settingsDockage(body) {
   paintBackups();
 }
 
-function paintLangSettings() {
-  const card = $('#cardlang'); if (!card) return;
-  const cur = getDockageLang();
-  const seg = h('div.seg',
-    h('button' + (cur === 'fr' ? '.on' : ''), { type: 'button', onclick: () => { setDockageLang('fr'); toast('Langue : Français', 'ok'); paintLangSettings(); } }, 'Français'),
-    h('button' + (cur === 'en' ? '.on' : ''), { type: 'button', onclick: () => { setDockageLang('en'); toast('Language: English', 'ok'); paintLangSettings(); } }, 'English'));
-  fill(card,
-    h('h3', icon('sparkles'), tr('Langue de l’interface', 'Interface language')),
-    h('p.faint', tr('Préférence enregistrée dans ce navigateur.', 'Preference saved in this browser.')),
-    seg);
-}
-
 async function paintTokensSettings() {
   const card = $('#cardtokens'); if (!card) return;
   let data;
   try { data = await api('GET', '/api/tokens'); } catch (e) { fill(card, h('h3', icon('key'), 'Jetons API (PAT)'), h('p.error', e.message)); return; }
   const list = data.tokens || [];
   const nameIn = h('input.input', { placeholder: 'ex. Home Assistant, CI/CD…' });
-  const pwIn = h('input.input', { type: 'password', placeholder: 'Mot de passe Dockage', autocomplete: 'current-password' });
+  const scopeSel = h('select.input', { style: 'width:auto' },
+    h('option', { value: 'operate' }, 'Exploitation (operate)'),
+    h('option', { value: 'read' }, 'Lecture seule (read)'));
   const outBox = h('div');
   const createBtn = h('button.btn.primary', {
     type: 'button',
-    onclick: () => busy(createBtn, async () => {
-      try {
-        const r = await api('POST', '/api/tokens', { name: nameIn.value.trim(), password: pwIn.value });
-        nameIn.value = ''; pwIn.value = '';
-        fill(outBox, h('div.callout', h('b', 'Copiez ce jeton maintenant (affiché une seule fois) : '), h('code.mono', r.token)));
-        paintTokensSettings();
-      } catch (e) { toast(e.message, 'err'); }
-    }),
+    onclick: async () => {
+      if (!nameIn.value.trim()) { toast('Indiquez un nom de jeton.', 'err'); return; }
+      const creds = await askAdminCredentialsModal('Créer un jeton API', 'Créer');
+      if (!creds) return;
+      await busy(createBtn, async () => {
+        try {
+          const r = await api('POST', '/api/tokens', { name: nameIn.value.trim(), scope: scopeSel.value, ...creds });
+          nameIn.value = '';
+          fill(outBox, h('div.callout', h('b', 'Copiez ce jeton maintenant (affiché une seule fois) : '), h('code.mono', r.token)));
+          paintTokensSettings();
+        } catch (e) { toast(e.message, 'err'); }
+      });
+    },
   }, icon('plus'), 'Créer');
   fill(card,
     h('h3', icon('key'), 'Jetons API (PAT)'),
-    h('p.faint', 'Permet de piloter Dockage via l’en-tête Authorization: Bearer dk_… (scripts, Home Assistant, CI/CD).'),
+    h('p.faint', 'Permet de piloter Dockage via Authorization: Bearer dk_… (sans accès aux réglages de sécurité du compte).'),
     outBox,
     list.length ? h('div', { style: 'margin:10px 0' }, list.map(t =>
       h('div.devrow',
-        h('div.devmain', h('b', t.name), h('span.mono.faint', ' · ' + t.prefix)),
+        h('div.devmain', h('b', t.name), h('span.mono.faint', ` · ${t.prefix} (${t.scope || 'operate'})`)),
         h('button.btn.sm.danger', {
           type: 'button',
           onclick: async () => {
-            if (!await confirmBox({ title: 'Révoquer ce jeton ?', text: t.name, ok: 'Révoquer', danger: true })) return;
-            await api('DELETE', `/api/tokens/${t.id}`).catch(e => toast(e.message, 'err'));
+            const creds = await askAdminCredentialsModal(`Révoquer le jeton « ${t.name} »`, 'Révoquer');
+            if (!creds) return;
+            await api('DELETE', `/api/tokens/${t.id}`, creds).catch(e => toast(e.message, 'err'));
             paintTokensSettings();
           },
         }, 'Révoquer')))) : h('p.faint', 'Aucun jeton actif.'),
-    h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:10px' }, nameIn, pwIn, createBtn));
+    h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:10px' }, nameIn, scopeSel, createBtn));
 }
 
 async function paintWebhooksSettings() {
@@ -417,20 +444,25 @@ async function paintWebhooksSettings() {
   const outBox = h('div');
   const createBtn = h('button.btn.primary', {
     type: 'button',
-    onclick: () => busy(createBtn, async () => {
-      try {
-        const r = await api('POST', '/api/webhooks', { name: nameIn.value.trim(), project: projIn.value.trim(), action: 'update' });
-        nameIn.value = ''; projIn.value = '';
-        const url = `${location.origin}/api/hooks/${r.hook.id}?token=${r.secret}`;
-        fill(outBox, h('div.callout', h('b', 'URL webhook (secret affiché une seule fois) : '), h('code.mono', url)));
-        toast('Webhook créé', 'ok');
-        paintWebhooksSettings();
-      } catch (e) { toast(e.message, 'err'); }
-    }),
+    onclick: async () => {
+      if (!nameIn.value.trim() || !projIn.value.trim()) { toast('Indiquez un nom et une stack.', 'err'); return; }
+      const creds = await askAdminCredentialsModal('Créer un webhook GitOps', 'Créer');
+      if (!creds) return;
+      await busy(createBtn, async () => {
+        try {
+          const r = await api('POST', '/api/webhooks', { name: nameIn.value.trim(), project: projIn.value.trim(), action: 'update', ...creds });
+          nameIn.value = ''; projIn.value = '';
+          const cmd = `curl -fsS -X POST -H "X-Dockage-Token: ${r.secret}" "${location.origin}/api/hooks/${r.hook.id}"`;
+          fill(outBox, h('div.callout', h('b', 'Commande webhook (secret affiché une seule fois, transmis par en-tête) : '), h('code.mono', cmd)));
+          toast('Webhook créé', 'ok');
+          paintWebhooksSettings();
+        } catch (e) { toast(e.message, 'err'); }
+      });
+    },
   }, icon('plus'), 'Créer');
   fill(card,
     h('h3', icon('bolt'), 'Webhooks GitOps'),
-    h('p.faint', 'Déclenchent un pull + redéploiement d’une stack depuis GitHub, GitLab, Forgejo ou curl.'),
+    h('p.faint', 'Déclenchent un pull + redéploiement d’une stack via l’en-tête X-Dockage-Token (jamais dans l’URL).'),
     outBox,
     list.length ? h('div', { style: 'margin:10px 0' }, list.map(w =>
       h('div.devrow',
@@ -438,8 +470,9 @@ async function paintWebhooksSettings() {
         h('button.btn.sm.danger', {
           type: 'button',
           onclick: async () => {
-            if (!await confirmBox({ title: 'Supprimer ce webhook ?', text: w.name, ok: 'Supprimer', danger: true })) return;
-            await api('DELETE', `/api/webhooks/${w.id}`).catch(e => toast(e.message, 'err'));
+            const creds = await askAdminCredentialsModal(`Supprimer le webhook « ${w.name} »`, 'Supprimer');
+            if (!creds) return;
+            await api('DELETE', `/api/webhooks/${w.id}`, creds).catch(e => toast(e.message, 'err'));
             paintWebhooksSettings();
           },
         }, 'Supprimer')))) : h('p.faint', 'Aucun webhook configuré.'),
@@ -458,31 +491,37 @@ async function paintPasskeys() {
   const addBtn = h('button.btn.primary', {
     type: 'button',
     disabled: !supported,
-    onclick: () => busy(addBtn, async () => {
-      try {
-        const start = await api('POST', '/api/passkeys/register/start', {});
-        const pk = start.publicKey;
-        const cred = await navigator.credentials.create({
-          publicKey: {
-            ...pk,
-            challenge: fromB64u(pk.challenge),
-            user: { ...pk.user, id: fromB64u(pk.user.id) },
-          },
-        });
-        const spki = cred.response.getPublicKey?.();
-        if (!spki) throw new Error('Ce navigateur ne fournit pas la clé publique SPKI.');
-        await api('POST', '/api/passkeys/register/finish', {
-          challengeId: start.challengeId,
-          name: nameIn.value.trim() || 'Passkey',
-          credId: toB64u(cred.rawId),
-          publicKeySpki: toB64u(spki),
-          clientDataJSON: toB64u(cred.response.clientDataJSON),
-        });
-        nameIn.value = '';
-        toast('Passkey enregistrée', 'ok');
-        paintPasskeys();
-      } catch (e) { toast(e.message || 'Échec passkey', 'err'); }
-    }),
+    onclick: async () => {
+      const creds = await askAdminCredentialsModal('Ajouter une Passkey', 'Continuer');
+      if (!creds) return;
+      await busy(addBtn, async () => {
+        try {
+          const start = await api('POST', '/api/passkeys/register/start', creds);
+          const pk = start.publicKey;
+          const cred = await navigator.credentials.create({
+            publicKey: {
+              ...pk,
+              challenge: fromB64u(pk.challenge),
+              user: { ...pk.user, id: fromB64u(pk.user.id) },
+            },
+          });
+          const spki = cred.response.getPublicKey?.();
+          const authData = cred.response.getAuthenticatorData?.();
+          if (!spki) throw new Error('Ce navigateur ne fournit pas la clé publique SPKI.');
+          await api('POST', '/api/passkeys/register/finish', {
+            challengeId: start.challengeId,
+            name: nameIn.value.trim() || 'Passkey',
+            credId: toB64u(cred.rawId),
+            publicKeySpki: toB64u(spki),
+            ...(authData ? { authenticatorData: toB64u(authData) } : {}),
+            clientDataJSON: toB64u(cred.response.clientDataJSON),
+          });
+          nameIn.value = '';
+          toast('Passkey enregistrée', 'ok');
+          paintPasskeys();
+        } catch (e) { toast(e.message || 'Échec passkey', 'err'); }
+      });
+    },
   }, icon('plus'), 'Ajouter une passkey');
   fill(card,
     h('h3', icon('key'), 'Passkeys (WebAuthn)'),
@@ -493,8 +532,9 @@ async function paintPasskeys() {
         h('button.btn.sm.danger', {
           type: 'button',
           onclick: async () => {
-            if (!await confirmBox({ title: 'Supprimer cette passkey ?', text: p.name, ok: 'Supprimer', danger: true })) return;
-            await api('DELETE', `/api/passkeys/${p.id}`).catch(e => toast(e.message, 'err'));
+            const creds = await askAdminCredentialsModal(`Supprimer la passkey « ${p.name} »`, 'Supprimer');
+            if (!creds) return;
+            await api('DELETE', `/api/passkeys/${p.id}`, creds).catch(e => toast(e.message, 'err'));
             paintPasskeys();
           },
         }, 'Supprimer')))) : h('p.faint', 'Aucune passkey enregistrée.'),

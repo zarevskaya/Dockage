@@ -57,7 +57,12 @@ const pendingTotp = new Map();   // session → { secret, until } : activation e
 sessions.onEnd(sid => pendingTotp.delete(sid));   // session fermée : l'activation commencée est oubliée
 
 module.exports = Object.assign(router => {
-  router.get('/api/status', ({ req, send }) => send(200, { setup: auth.setup.pending(), loggedIn: sessions.authed(req), user: sessions.authed(req) ? db.admin?.user : undefined }), { public: true });
+  router.get('/api/status', ({ req, send }) => send(200, {
+    setup: auth.setup.pending(),
+    loggedIn: sessions.authed(req),
+    user: sessions.authed(req) ? db.admin?.user : undefined,
+    passkeys: !auth.setup.pending() && require('../passkeys').hasAny(),
+  }), { public: true });
 
   let setupInProgress = false;
   router.post('/api/setup', async ctx => {
@@ -262,4 +267,27 @@ module.exports = Object.assign(router => {
     audit(req, 'mot de passe changé', db.admin.user, 'ok');
     send(200, {});
   });
-}, { limits });
+}, {
+  limits,
+  accountTurn,
+  accountGood,
+  async confirmAdmin(ctx, { passwordField = 'password', codeField = 'code', require2fa = true } = {}) {
+    const { req, send, body } = ctx;
+    const { attempt, failed, succeeded } = limits(req, ctx);
+    if (!attempt()) { send(429, TOO_MANY); return false; }
+    let ok;
+    try { ok = await auth.checkAdmin(db.admin?.user, body?.[passwordField]); }
+    catch (e) { succeeded(); if (!e.busy) throw e; send(503, { error: e.message }); return false; }
+    if (!ok) { failed(); send(403, { error: 'Mot de passe de Dockage incorrect' }); return false; }
+    if (require2fa && db.admin?.totp) {
+      if (!auth.checkSecondFactor(body?.[codeField])) {
+        failed(); save();
+        send(403, { error: 'Code de double authentification incorrect' });
+        return false;
+      }
+      save();
+    }
+    succeeded();
+    return true;
+  },
+});

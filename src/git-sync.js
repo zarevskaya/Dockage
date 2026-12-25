@@ -57,13 +57,14 @@ async function syncOne(entry) {
       branch: entry.branch,
       composePath: entry.composePath,
     });
-    const hash = sha256(res.yaml || '');
+    const yamlText = res.compose || '';
+    const hash = sha256(yamlText);
     const changed = entry.lastHash && entry.lastHash !== hash;
     entry.lastSyncAt = Date.now();
     entry.lastError = null;
     if (!entry.lastHash || changed) {
       entry.lastHash = hash;
-      await localStacks.saveFiles(entry.project, { compose: res.yaml });
+      await localStacks.saveFiles(entry.project, { composeContent: yamlText });
       if (changed && entry.autoDeploy) {
         await localStacks.action(entry.project, 'update');
         record('synchro Git : stack redéployée', entry.project, '', 'ok');

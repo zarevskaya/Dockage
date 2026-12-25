@@ -528,7 +528,7 @@ function openEditContainerModal(c, detail, targetNode) {
       h('option', { value: v, selected: (detail?.restart || 'no') === v }, v)));
   const memIn = h('input.input', { type: 'number', min: 0, placeholder: 'ex. 512 (0 = illimité)' });
   const cpuIn = h('input.input', { type: 'number', min: 0, step: 0.25, placeholder: 'ex. 1.5 (0 = illimité)' });
-  const envTa = h('textarea.input.mono', { rows: 5, placeholder: 'Laissez vide pour conserver les variables actuelles.\nSinon une par ligne : CLE=VALEUR' });
+  const envTa = h('textarea.input.mono', { rows: 5, placeholder: 'Variables existantes conservées.\nAjouter/modifier : CLE=VALEUR\nSupprimer une clé : -CLE' });
   const close = () => ov.remove();
   const saveBtn = h('button.btn.primary', {
     type: 'button',

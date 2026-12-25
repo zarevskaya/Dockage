@@ -1,10 +1,12 @@
 'use strict';
 /* Webhooks entrants GitOps légers : déclenchent un pull + redeploy (update) d'une stack
-   locale ou distante via POST /api/hooks/:id?token=<secret> (ou en-tête X-Dockage-Token / X-Hub-Signature-256). */
+   locale ou distante via POST /api/hooks/:id protégé par en-tête X-Dockage-Token (ou Authorization: Bearer)
+   et anti-rebond (cooldown 10 s par webhook). */
 const crypto = require('crypto');
-const { db, save } = require('./store');
+const { db, save, saveDeferred } = require('./store');
 
 const MAX_HOOKS = 64;
+const HOOK_COOLDOWN_MS = 10 * 1000;
 const sha256 = s => crypto.createHash('sha256').update(String(s)).digest('hex');
 
 function ensure() {
@@ -67,12 +69,16 @@ function remove(id) {
 
 function findAndVerify(id, providedSecret) {
   const hook = ensure().find(w => w.id === id);
-  if (!hook) return null;
-  if (!providedSecret) return null;
+  if (!hook || !providedSecret || typeof providedSecret !== 'string') return null;
   const a = Buffer.from(sha256(providedSecret), 'hex');
   const b = Buffer.from(String(hook.secretHash || ''), 'hex');
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
   return hook;
+}
+
+function checkCooldown(hook, now = Date.now()) {
+  if (!hook) return false;
+  return !hook.lastTriggeredAt || (now - hook.lastTriggeredAt >= HOOK_COOLDOWN_MS);
 }
 
 function markTriggered(id) {
@@ -80,7 +86,7 @@ function markTriggered(id) {
   if (!hook) return;
   hook.lastTriggeredAt = Date.now();
   hook.triggerCount = (hook.triggerCount || 0) + 1;
-  save();
+  saveDeferred(5000);
 }
 
-module.exports = { list, create, remove, findAndVerify, markTriggered };
+module.exports = { HOOK_COOLDOWN_MS, list, create, remove, findAndVerify, checkCooldown, markTriggered };

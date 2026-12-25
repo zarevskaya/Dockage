@@ -65,8 +65,8 @@ function untrustedProxy(req) {
 /* Alertes et registres : jamais vers une adresse réservée (lien local dont les métadonnées cloud 169.254.169.254
    et fd00:ec2::254, multidiffusion…). resolveTarget() renvoie { ip, family } pour que l'appelant se connecte directement
    à l'IP vérifiée (pas de seconde résolution DNS / DNS rebinding), ou { error } en cas de refus ou d'échec DNS. */
-const DENY = cidrList(['0.0.0.0/8', '169.254.0.0/16', '224.0.0.0/4', '255.255.255.255', 'fe80::/10', 'ff00::/8', '::', 'fd00:ec2::254'], 'interne');
-const PRIVATE = cidrList(['10.0.0.0/8', '127.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '100.64.0.0/10', '::1', 'fc00::/7'], 'privé');
+const DENY = cidrList(['0.0.0.0/8', '169.254.0.0/16', '224.0.0.0/4', '255.255.255.255', 'fe80::/10', 'ff00::/8', '::', 'fd00:ec2::254', '64:ff9b::/96'], 'interne');
+const PRIVATE = cidrList(['10.0.0.0/8', '127.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '100.64.0.0/10', '192.0.0.0/24', '198.18.0.0/15', '::1', 'fc00::/7', '64:ff9b::/96'], 'privé');
 function isReservedIp(raw) {
   const ip = cleanIp(String(raw || '').replace(/^\[|\]$/g, '').toLowerCase());
   return !!net.isIP(ip) && DENY.check(ip, ipFamily(ip));

@@ -36,16 +36,20 @@ module.exports = router => {
     send(200, { dirs: settings.getStacksDirs() });
   });
 
-  router.put('/api/stacks/dirs', ({ req, send, body }) => {
-    const dirs = settings.setStacksDirs(body.dirs);
-    audit(req, 'dossiers de stacks modifiés', dirs.join(', ') || '(aucun)', 'ok');
-    send(200, { dirs });
+  router.put('/api/stacks/dirs', async ctx => {
+    const { confirmAdmin } = require('./auth');
+    if (!await confirmAdmin(ctx)) return;
+    const dirs = settings.setStacksDirs(ctx.body.dirs);
+    audit(ctx.req, 'dossiers de stacks modifiés', dirs.join(', ') || '(aucun)', 'ok');
+    ctx.send(200, { dirs });
   });
 
-  router.post('/api/stacks/dirs/reset', ({ req, send }) => {
+  router.post('/api/stacks/dirs/reset', async ctx => {
+    const { confirmAdmin } = require('./auth');
+    if (!await confirmAdmin(ctx)) return;
     const dirs = settings.resetStacksDirs();
-    audit(req, 'dossiers de stacks : retour au .env', dirs.join(', ') || '(aucun)', 'ok');
-    send(200, { dirs });
+    audit(ctx.req, 'dossiers de stacks : retour au .env', dirs.join(', ') || '(aucun)', 'ok');
+    ctx.send(200, { dirs });
   });
 
   router.get('/api/stacks/templates', ({ send }) => {
