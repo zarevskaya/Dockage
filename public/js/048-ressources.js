@@ -1,22 +1,17 @@
-/* Page « Réseaux & Volumes » : inventaire, création, suppression et nettoyage des réseaux et volumes Docker. */
+/* Pages « Réseaux » et « Volumes » : inventaire, création, suppression et nettoyage des réseaux et volumes Docker. */
 
 const RES = { tab: 'networks', query: '', filter: 'all', networks: null, volumes: null };
 
 function renderResources(sub) {
-  if (sub === 'volumes' || sub === 'networks') RES.tab = sub;
+  const nextTab = sub === 'volumes' ? 'volumes' : 'networks';
+  if (RES.tab !== nextTab) { RES.tab = nextTab; RES.query = ''; RES.filter = 'all'; }
+  const isNet = RES.tab === 'networks';
   const page = $('#page');
-  const tabSeg = h('div.seg', [
-    ['networks', 'Réseaux', 'network'],
-    ['volumes', 'Volumes', 'database'],
-  ].map(([k, lbl, ic]) => h('button' + (RES.tab === k ? '.on' : ''), {
-    type: 'button',
-    onclick: () => { RES.tab = k; location.hash = '#/ressources/' + k; },
-  }, icon(ic), ' ', lbl)));
 
   const createBtn = h('button.btn.primary', {
     type: 'button',
-    onclick: () => (RES.tab === 'networks' ? openCreateNetworkModal() : openCreateVolumeModal()),
-  }, icon('plus'), RES.tab === 'networks' ? 'Nouveau réseau' : 'Nouveau volume');
+    onclick: () => (isNet ? openCreateNetworkModal() : openCreateVolumeModal()),
+  }, icon('plus'), isNet ? 'Nouveau réseau' : 'Nouveau volume');
 
   const pruneBtn = h('button.btn.ghost', {
     type: 'button',
@@ -24,7 +19,7 @@ function renderResources(sub) {
   }, icon('broom'), 'Nettoyer les inutilisés');
 
   const search = h('div.search', icon('search'), h('input.input', {
-    placeholder: RES.tab === 'networks' ? 'Rechercher un réseau, un sous-réseau…' : 'Rechercher un volume, un conteneur…',
+    placeholder: isNet ? 'Rechercher un réseau, un sous-réseau…' : 'Rechercher un volume, un conteneur…',
     value: RES.query,
     oninput: e => { RES.query = e.target.value; paintResources(); },
   }));
@@ -43,7 +38,7 @@ function renderResources(sub) {
   }, l)));
 
   page.append(h('div.page.page-wide',
-    pageHead('Réseaux & Volumes', tabSeg, pruneBtn, createBtn),
+    pageHead(isNet ? 'Réseaux' : 'Volumes', pruneBtn, createBtn),
     h('div#restabs'),
     h('div.toolbar', search, fSeg),
     h('div#reslist')));

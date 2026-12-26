@@ -13,7 +13,8 @@ const PAGES = {
   'tableau-de-bord': { title: 'Tableau de bord', icon: 'dashboard', render: () => renderDashboard() },
   conteneurs: { title: 'Conteneurs', icon: 'box', render: () => renderContainers() },
   stacks: { title: 'Stacks', icon: 'layers', render: sub => renderStacks(sub) },
-  ressources: { title: 'Réseaux & Volumes', icon: 'network', render: sub => renderResources(sub) },
+  reseaux: { title: 'Réseaux', icon: 'network', render: () => renderResources('networks') },
+  volumes: { title: 'Volumes', icon: 'database', render: () => renderResources('volumes') },
   'mises-a-jour': { title: 'Mises à jour', icon: 'update', render: () => renderUpdates() },
   securite: { title: 'Sécurité', icon: 'shield', render: () => renderSecurity() },
   nettoyage: { title: 'Nettoyage', icon: 'broom', render: () => renderCleanup() },
@@ -82,7 +83,8 @@ function stopApp() {
 }
 
 const NAV_SECTIONS = [
-  { label: 'Pilotage', keys: ['tableau-de-bord', 'conteneurs', 'stacks', 'ressources'] },
+  { label: '', keys: ['tableau-de-bord'] },
+  { label: 'Docker', keys: ['conteneurs', 'stacks', 'reseaux', 'volumes'] },
   { label: 'Maintenance', keys: ['mises-a-jour', 'securite', 'nettoyage'] },
   { label: 'Système', keys: ['serveurs', 'activite', 'reglages'] },
 ];
@@ -177,7 +179,7 @@ function selectNode(nodeId, goPage = false) {
     const dest = typeof goPage === 'string' && PAGES[goPage] ? goPage : 'conteneurs';
     if (S.page !== dest) location.hash = '#/' + dest;
     else route();
-  } else if (changed && (S.page === 'tableau-de-bord' || S.page === 'conteneurs' || S.page === 'stacks' || S.page === 'ressources' || S.page === 'mises-a-jour' || S.page === 'securite' || S.page === 'nettoyage')) {
+  } else if (changed && (S.page === 'tableau-de-bord' || S.page === 'conteneurs' || S.page === 'stacks' || S.page === 'reseaux' || S.page === 'volumes' || S.page === 'mises-a-jour' || S.page === 'securite' || S.page === 'nettoyage')) {
     route();
   }
 }
@@ -256,7 +258,7 @@ async function refreshAgents(passive = false) {
   if (S.page === 'conteneurs') paintNodeTabs('#ctabs');
   if (S.page === 'tableau-de-bord' && typeof updateDashboard === 'function') updateDashboard();
   if (S.page === 'stacks' && typeof paintNodeTabs === 'function') paintNodeTabs('#stacktabs');
-  if (S.page === 'ressources' && typeof paintNodeTabs === 'function') paintNodeTabs('#restabs');
+  if ((S.page === 'reseaux' || S.page === 'volumes') && typeof paintNodeTabs === 'function') paintNodeTabs('#restabs');
   if (S.page === 'nettoyage') paintNodeTabs('#cltabs');
 }
 
@@ -265,7 +267,7 @@ function renderNav() {
   const onlineCount = S.agents.filter(a => a.online).length;
   const items = [];
   for (const grp of NAV_SECTIONS) {
-    items.push(h('div.nav-sec', grp.label));
+    if (grp.label) items.push(h('div.nav-sec', grp.label));
     for (const k of grp.keys) {
       const p = PAGES[k];
       if (!p) continue;
@@ -303,7 +305,8 @@ function route() {
   // #/reglages/securite : page « reglages », sous-page « securite ».
   const pref = startPage();
   const fallback = pref !== 'last' && PAGES[pref] ? pref : 'conteneurs';
-  const [k, sub] = (location.hash.replace(/^#\/?/, '') || fallback).split('/');
+  const [rawK, sub] = (location.hash.replace(/^#\/?/, '') || fallback).split('/');
+  const k = rawK === 'ressources' ? (sub === 'volumes' ? 'volumes' : 'reseaux') : rawK;
   const page = Object.hasOwn(PAGES, k) ? k : fallback;
   S.page = page; S.sub = sub || null;
   S.side?.classList.remove('open');

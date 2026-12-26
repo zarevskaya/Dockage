@@ -73,8 +73,8 @@ function openCommandPalette() {
     // 4. Actions rapides
     const actions = [
       { ic: 'update', title: 'Rechercher les mises à jour', sub: 'Interroger les registres maintenant', run: () => checkNow() },
-      { ic: 'network', title: 'Ouvrir Réseaux Docker', sub: 'Réseaux & Volumes', run: () => { location.hash = '#/ressources/networks'; } },
-      { ic: 'database', title: 'Ouvrir Volumes Docker', sub: 'Réseaux & Volumes', run: () => { location.hash = '#/ressources/volumes'; } },
+      { ic: 'network', title: 'Ouvrir Réseaux Docker', sub: 'Docker', run: () => { location.hash = '#/reseaux'; } },
+      { ic: 'database', title: 'Ouvrir Volumes Docker', sub: 'Docker', run: () => { location.hash = '#/volumes'; } },
     ];
     for (const a of actions) {
       if (!s || a.title.toLowerCase().includes(s) || a.sub.toLowerCase().includes(s)) {

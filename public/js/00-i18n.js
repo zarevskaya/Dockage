@@ -6,6 +6,8 @@ const I18N_DICT = {
   'Conteneurs': 'Containers',
   'Stacks': 'Stacks',
   'Réseaux & Volumes': 'Networks & Volumes',
+  'Réseaux': 'Networks',
+  'Volumes': 'Volumes',
   'Mises à jour': 'Updates',
   'Sécurité': 'Security',
   'Nettoyage': 'Cleanup',
