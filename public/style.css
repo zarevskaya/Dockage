@@ -21,6 +21,8 @@
   --ease:cubic-bezier(.2,.8,.2,1);
   --sans:Geist,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
   --mono:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --scroll-thumb:color-mix(in srgb,var(--v) 26%,rgba(163,163,184,.28));
+  --scroll-thumb-hover:color-mix(in srgb,var(--v) 58%,rgba(163,163,184,.46));
   color-scheme:dark;
 }
 /* Thèmes (Réglages › Apparence) : seules les couleurs de Dockage changent ; vert, orange et rouge gardent leur sens. */
@@ -56,7 +58,7 @@
 :root[data-item-color="rose"]{--item-c:#fb7185}
 :root[data-item-color="slate"]{--item-c:#94a3b8}
 /* Mode clair : fonds clairs, textes foncés, voiles foncés ; les teintes de Dockage passent en version foncée, lisible. */
-:root[data-mode="light"]{--bg:#f5f5f9;--bg1:#ffffff;--bg2:#f0f0f5;--bg3:#e7e7ef;--bg4:#dcdce6;--fg-rgb:20,20,45;--sunk-rgb:255,255,255;--bg-rgb:245,245,249;--panel-rgb:255,255,255;--line:rgba(20,20,45,.09);--line2:rgba(20,20,45,.14);--line3:rgba(20,20,45,.24);--text:#15151d;--text2:#4b4b5c;--text3:#7b7b8e;--code-bg:#f1f1f6;--code-text:#2b2b38;--err-text:#b42318;--warn-text:#8a5a00;--ok-text:#067647;--c-text:var(--c-deep);--v-text:var(--v-deep);--v-text-hi:var(--v-deep);--svc-c0:#0369a1;--svc-c1:#15803d;--svc-c2:#9a4b00;--svc-c3:#6d28d9;--svc-c4:#be185d;--svc-c5:#0f766e;--glass-a:.82;color-scheme:light}
+:root[data-mode="light"]{--bg:#f5f5f9;--bg1:#ffffff;--bg2:#f0f0f5;--bg3:#e7e7ef;--bg4:#dcdce6;--fg-rgb:20,20,45;--sunk-rgb:255,255,255;--bg-rgb:245,245,249;--panel-rgb:255,255,255;--line:rgba(20,20,45,.09);--line2:rgba(20,20,45,.14);--line3:rgba(20,20,45,.24);--text:#15151d;--text2:#4b4b5c;--text3:#7b7b8e;--code-bg:#f1f1f6;--code-text:#2b2b38;--err-text:#b42318;--warn-text:#8a5a00;--ok-text:#067647;--c-text:var(--c-deep);--v-text:var(--v-deep);--v-text-hi:var(--v-deep);--svc-c0:#0369a1;--svc-c1:#15803d;--svc-c2:#9a4b00;--svc-c3:#6d28d9;--svc-c4:#be185d;--svc-c5:#0f766e;--glass-a:.82;--scroll-thumb:color-mix(in srgb,var(--v) 24%,rgba(75,75,92,.3));--scroll-thumb-hover:color-mix(in srgb,var(--v) 55%,rgba(75,75,92,.48));color-scheme:light}
 :root[data-mode="light"][data-surface="accent"]{--panel-rgb:238,242,255;--line2:rgba(var(--v-rgb),.3)}
 :root[data-mode="light"][data-surface="navy"]{--panel-rgb:239,246,255;--line2:rgba(59,130,246,.24)}
 :root[data-mode="light"][data-surface="indigo"]{--panel-rgb:238,242,255;--line2:rgba(99,102,241,.24)}
@@ -84,6 +86,12 @@ body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;opac
   background-image:linear-gradient(rgba(var(--fg-rgb),.025) 1px,transparent 1px),linear-gradient(90deg,rgba(var(--fg-rgb),.025) 1px,transparent 1px);
   background-size:44px 44px;mask-image:radial-gradient(70% 60% at 50% 0%,#000,transparent)}
 ::selection{background:rgba(var(--v-rgb),.35)}
+*::-webkit-scrollbar{width:8px;height:7px}
+*::-webkit-scrollbar-track{background:transparent}
+*::-webkit-scrollbar-thumb{background-color:var(--scroll-thumb);border-radius:9999px;border:2px solid transparent;background-clip:content-box}
+*::-webkit-scrollbar-thumb:hover{background-color:var(--scroll-thumb-hover)}
+*::-webkit-scrollbar-corner{background:transparent}
+@supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:var(--scroll-thumb) transparent}}
 button,input,select{font:inherit;color:inherit;letter-spacing:inherit}
 button{cursor:pointer;background:none;border:0;padding:0;text-align:inherit}
 :focus-visible{outline:2px solid var(--v);outline-offset:2px;border-radius:8px}
@@ -137,8 +145,8 @@ code,.mono{font-family:var(--mono);font-size:12.5px}
 select.input{appearance:none;-webkit-appearance:none;cursor:pointer;padding-right:32px;background-color:var(--bg1);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16' fill='none' stroke='%239aa0b4' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;background-size:12px 12px}
 select.input:focus{background-color:var(--bg1)}
 :root[data-mode="light"] select.input{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16' fill='none' stroke='%234b4b5c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E")}
-select.input option,select.input optgroup{background-color:var(--bg1);color:var(--text)}
-select.input option:checked{background-color:rgba(var(--v-rgb),.22);color:var(--text)}
+select option,select optgroup,select.input option,select.input optgroup{background-color:var(--bg1);color:var(--text)}
+select option:checked,select.input option:checked{background-color:color-mix(in srgb,var(--v) 24%,var(--bg1));color:var(--text)}
 .input.code{font-family:var(--mono);letter-spacing:.12em;text-transform:uppercase;text-align:center;font-size:16px}
 
 /* Cartes « verre » — optimisées sans backdrop-filter permanent (0% GPU idle) */
@@ -1223,8 +1231,9 @@ html[data-mode=light] .dash-bar{background:rgba(0,0,0,.07)}
 .tag-link{border:0;cursor:pointer;font-family:inherit;font-size:inherit}
 .tag-link:hover{border-color:rgba(var(--v-rgb),.5);color:var(--text)}
 .danger-txt{color:var(--err-text)}
-.ctxmenu{position:fixed;z-index:999;min-width:210px;padding:6px;border-radius:12px;display:flex;flex-direction:column;gap:2px;
+.ctxmenu{position:fixed;z-index:999;min-width:210px;max-height:calc(100dvh - 16px);overflow:auto;padding:6px;border-radius:12px;display:flex;flex-direction:column;gap:2px;
   background:rgba(var(--panel-rgb),.97);border:1px solid var(--line2);box-shadow:0 18px 42px rgba(0,0,0,.45);animation:rise .14s var(--ease)}
+:root[data-mode="light"] .ctxmenu,.ctxmenu.glass{background:rgba(var(--panel-rgb),.97)}
 .ctxsep{height:1px;margin:4px 6px;background:var(--line)}
 .ctxitem{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:0;background:transparent;color:inherit;padding:8px 10px;border-radius:8px;cursor:pointer;font-size:13px;font-weight:500;transition:background .12s,color .12s}
 .ctxitem .i{width:15px;height:15px;flex:none;color:var(--text2)}
