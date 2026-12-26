@@ -1216,7 +1216,7 @@ function paintLook() {
     onclick: () => save({
       theme: 'violet', mode: 'dark', bg: 'graphite', surface: 'default', bgPreset: 'none',
       itemColor: 'accent', density: 'comfortable', defaultView: 'tableau',
-      glass: null, anim: 'halo', uiGlow: true, wpDim: 35, wpBlur: 4, progress: 'shimmer',
+      glass: null, anim: 'aucune', uiGlow: true, wpDim: 35, wpBlur: 4, progress: 'aucun', antiCoilWhine: false,
       loginAnim: 'meme', loginTheme: 'meme', loginBgPreset: 'meme', loginGlow: true, loginGlass: null,
       loginWpDim: 35, loginWpBlur: 4,
     }),
@@ -1246,10 +1246,34 @@ function paintLook() {
   }, UI_VIEWS.map(([k, name]) => h('option', { value: k }, name)));
   viewSel.value = UI.now.defaultView || 'tableau';
 
+  const acw = !!UI.now.antiCoilWhine;
+  const acwIn = h('input', {
+    type: 'checkbox',
+    'aria-label': 'Mode anti coil whine',
+    onchange: e => {
+      if (e.target.checked) {
+        save({
+          antiCoilWhine: true,
+          anim: UI_SILENT_ANIMS.includes(UI.now.anim) ? UI.now.anim : 'aucune',
+          loginAnim: (UI.now.loginAnim === 'meme' || UI_SILENT_ANIMS.includes(UI.now.loginAnim)) ? UI.now.loginAnim : 'meme',
+          progress: 'aucun',
+        });
+      } else {
+        save({ antiCoilWhine: false });
+      }
+    },
+  });
+  acwIn.checked = acw;
+
   fill(card,
     h('div.row', { style: 'justify-content:space-between;flex-wrap:wrap;margin-bottom:6px' },
       h('h3', { style: 'margin:0' }, icon('sparkles'), 'Couleur d’accent'),
       resetBtn),
+    h('div.acw-box' + (acw ? '.on' : ''),
+      h('div',
+        h('b', 'Mode anti coil whine (silencieux GPU)'),
+        h('span.faint', 'Coupe les animations, scènes canvas, flous et transitions GPU, et masque les options bruyantes pour éviter tout grésillement dans les enceintes.')),
+      h('label.switch', acwIn, h('span.t'))),
     h('p.muted', { style: 'font-size:13px' }, 'Les couleurs de l’interface : boutons, jauges, courbes. Le vert, l’orange et le rouge des alertes gardent leur sens.'),
     h('div.swatches', UI_THEMES.map(([key, name, v, c]) => h('button.swatch' + (UI.now.theme === key ? '.on' : ''), { type: 'button', 'aria-pressed': String(UI.now.theme === key), onclick: () => save({ theme: key }) },
       h('span.swatch-dot', { style: `background:linear-gradient(135deg,${v},${c})` }), name))),
@@ -1279,6 +1303,13 @@ function stopProgDemo() { for (const t of progDemoTimers) clearTimeout(t); progD
 function paintProgress(save) {
   const card = $('#cardprogress'); if (!card) return;
   stopProgDemo();
+  if (UI.now.antiCoilWhine) {
+    fill(card,
+      h('h3', icon('update'), 'Barre de progression'),
+      h('p.muted', { style: 'font-size:13px' }, 'Mode anti coil whine actif : les effets animés sont désactivés et masqués. La barre reste sobre et statique.'),
+      h('div.progprev', progressBar(68, 'lg', 'aucun')));
+    return;
+  }
   const phaseEl = h('span.faint', 'Aperçu en direct · Téléchargement de l’image…');
   const pctEl = h('span.upprog-pct', '64 %');
   const barWrap = h('div', progressBar(64, 'lg', UI.now.progress));
@@ -1385,8 +1416,10 @@ function buildWallpaperControls({ slot, has, version, dim, blur, dimKey, blurKey
   });
   blurRange.value = String(blur);
 
+  const acw = !!UI.now.antiCoilWhine;
+  const effBlur = acw ? 0 : blur;
   const prev = h('div.wp-prev',
-    has ? h('div.wp-prev-img', { style: `background-image:url("${wpUrl(slot, version)}");filter:${blur ? `blur(${Math.min(blur, 8) / 2}px)` : 'none'}` }) : null,
+    has ? h('div.wp-prev-img', { style: `background-image:url("${wpUrl(slot, version)}");filter:${effBlur ? `blur(${Math.min(effBlur, 8) / 2}px)` : 'none'}` }) : null,
     has ? h('div.wp-prev-dim', { style: `opacity:${dim / 100}` }) : null,
     !has ? h('span.faint', 'Aucune image') : null);
 
@@ -1398,7 +1431,7 @@ function buildWallpaperControls({ slot, has, version, dim, blur, dimKey, blurKey
       msg,
       has ? h('div.wp-ranges',
         h('div.glassrow', h('span.faint', 'Assombrir'), dimRange, dimVal),
-        h('div.glassrow', h('span.faint', 'Flou'), blurRange, blurVal)) : null,
+        !acw ? h('div.glassrow', h('span.faint', 'Flou'), blurRange, blurVal) : null) : null,
       picker));
 }
 
@@ -1414,7 +1447,7 @@ function paintLogin(save) {
     const tKey = UI.now.loginTheme === 'meme' ? UI.now.theme : UI.now.loginTheme;
     const tInfo = UI_THEMES.find(x => x[0] === tKey) || UI_THEMES[0];
     const hasWp = UI.now.hasLoginWallpaper;
-    const blur = UI.now.loginWpBlur;
+    const blur = UI.now.antiCoilWhine ? 0 : UI.now.loginWpBlur;
     const dim = UI.now.loginWpDim;
     const showGlow = UI.now.loginGlow;
     const effPreset = UI.now.loginBgPreset === 'meme' ? UI.now.bgPreset : UI.now.loginBgPreset;
@@ -1474,8 +1507,9 @@ function paintLogin(save) {
   const glow = h('input', { type: 'checkbox', 'aria-label': 'Halos de lumière sur la page de connexion', onchange: e => save({ loginGlow: e.target.checked }) });
   glow.checked = UI.now.loginGlow;
 
+  const acw = !!UI.now.antiCoilWhine;
   const themeOpts = [['meme', 'Comme l’application', '#8b7bff', '#2fd4f0'], ...UI_THEMES];
-  const animOpts = [['meme', 'Comme l’application', 'La même animation que dans l’application.'], ...UI_ANIMS];
+  const animOpts = [['meme', 'Comme l’application', 'La même animation que dans l’application.'], ...(acw ? UI_ANIMS.filter(([k]) => UI_SILENT_ANIMS.includes(k)) : UI_ANIMS)];
   const loginPresetOpts = [['meme', 'Comme l’application', 'radial-gradient(circle at 25% 25%,rgba(var(--v-rgb),.32),transparent 65%)', ''], ...UI_BG_PRESETS];
 
   fill(card,
@@ -1512,6 +1546,7 @@ function paintLogin(save) {
       onPreviewChange: () => paintPreview(nameIn.value.trim(), subIn.value.trim()),
     }),
     h('h3', { style: 'margin-top:20px' }, icon('sparkles'), 'Animation de la page de connexion'),
+    acw ? h('p.muted', { style: 'font-size:13px' }, 'Mode anti coil whine actif : seuls les fonds statiques sont proposés.') : null,
     h('div.animopts', animOpts.map(([key, name, text]) => h('button.loginopt' + (UI.now.loginAnim === key ? '.on' : ''), { type: 'button', 'aria-pressed': String(UI.now.loginAnim === key), onclick: () => save({ loginAnim: key }) },
       h('b', name), h('span', text)))),
     h('h3', { style: 'margin-top:22px' }, icon('layers'), 'Fenêtre de connexion'),
@@ -1534,6 +1569,8 @@ function paintBackground(save) {
     onchange: e => save({ glass: +e.target.value }),
   });
   range.value = String(value);
+  const acw = !!UI.now.antiCoilWhine;
+  const visibleAnims = acw ? UI_ANIMS.filter(([k]) => UI_SILENT_ANIMS.includes(k)) : UI_ANIMS;
   const motionNow = uiMotionAlways() ? 'always' : 'auto';
   const motionOpts = [['auto', 'Suivre l’appareil'], ['always', 'Toujours animer']];
   const uiGlowIn = h('input', { type: 'checkbox', 'aria-label': 'Halos de lumière sur les cartes et icônes', onchange: e => save({ uiGlow: e.target.checked }) });
@@ -1573,9 +1610,10 @@ function paintBackground(save) {
     h('div.glowrow', h('div', h('b', 'Halos de lumière (interface & icônes)'), h('span.faint', 'Reflets subtils autour des cartes, tuiles actives et icônes. Indépendant des halos de connexion.')),
       h('label.switch', uiGlowIn, h('span.t'))),
     h('h3', { style: 'margin-top:22px' }, icon('sparkles'), 'Animation de fond'),
-    h('div.animopts', UI_ANIMS.map(([key, name, text]) => h('button.animopt' + (UI.now.anim === key ? '.on' : ''), { type: 'button', 'aria-pressed': String(UI.now.anim === key), onclick: () => save({ anim: key }) }, h('b', name), h('span', text)))),
-    h('div.glowrow',
+    acw ? h('p.muted', { style: 'font-size:13px' }, 'Mode anti coil whine actif : les animations continues et scènes canvas sont masquées.') : null,
+    h('div.animopts', visibleAnims.map(([key, name, text]) => h('button.animopt' + (UI.now.anim === key ? '.on' : ''), { type: 'button', 'aria-pressed': String(UI.now.anim === key), onclick: () => save({ anim: key }) }, h('b', name), h('span', text)))),
+    !acw ? h('div.glowrow',
       h('div', h('b', 'Animations sur cet appareil'), h('span.faint', '« Toujours animer » garde les animations actives même si cet appareil demande de réduire les mouvements.')),
       h('div.seg', { role: 'radiogroup', 'aria-label': 'Animations sur cet appareil' }, motionOpts.map(([k, lbl]) =>
-        h('button' + (motionNow === k ? '.on' : ''), { type: 'button', role: 'radio', 'aria-checked': String(motionNow === k), onclick: () => { setUiMotion(k); paintLook(); } }, lbl)))));
+        h('button' + (motionNow === k ? '.on' : ''), { type: 'button', role: 'radio', 'aria-checked': String(motionNow === k), onclick: () => { setUiMotion(k); paintLook(); } }, lbl)))) : null);
 }

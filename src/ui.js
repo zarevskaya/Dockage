@@ -25,7 +25,7 @@ const DEFAULTS = {
   density: 'comfortable',
   defaultView: 'tableau',
   glass: null,
-  anim: 'halo',
+  anim: 'aucune',
   uiGlow: true,
   wpDim: 35,
   wpBlur: 4,
@@ -38,7 +38,8 @@ const DEFAULTS = {
   loginWpBlur: 4,
   appName: '',
   subtitle: '',
-  progress: 'shimmer',
+  progress: 'aucun',
+  antiCoilWhine: false,
 };
 
 const cleanText = (v, max) => {
@@ -74,6 +75,7 @@ function clean(body) {
   if (body.appName !== undefined) { const s = cleanText(body.appName, 48); if (s === null) throw bad(); out.appName = s; }
   if (body.subtitle !== undefined) { const s = cleanText(body.subtitle, 64); if (s === null) throw bad(); out.subtitle = s; }
   if (body.progress !== undefined) { if (!PROGRESS.includes(body.progress)) throw bad(); out.progress = body.progress; }
+  if (body.antiCoilWhine !== undefined) { if (typeof body.antiCoilWhine !== 'boolean') throw bad(); out.antiCoilWhine = body.antiCoilWhine; }
   return out;
 }
 

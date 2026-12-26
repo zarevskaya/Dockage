@@ -208,6 +208,7 @@ function sparkline(values, { max, height = 24, fill = true, id = 'g' + Math.rand
 const UI_THEMES = [['violet', 'Violet', '#8b7bff', '#2fd4f0'], ['ocean', 'Bleu ciel', '#3b82f6', '#22d3ee'], ['foret', 'Émeraude', '#3fa37c', '#8fd9c4'],
   ['cyan', 'Turquoise', '#06b6d4', '#67e8f9'], ['indigo', 'Indigo', '#6366f1', '#a5b4fc'], ['ambre', 'Ambre', '#e8962e', '#f5cf6b'],
   ['rose', 'Corail', '#f43f5e', '#fb923c'], ['graphite', 'Graphite', '#9aa1ad', '#d6d9df']];
+const UI_SILENT_ANIMS = ['aucune', 'halo', 'aurore'];
 // Animations de fond : clé, nom, description (socle commun aux 3 applications).
 const UI_ANIMS = [['aucune', 'Aucune', 'Fond fixe, sans mouvement.'], ['halo', 'Halo', 'Les reflets d’origine, qui respirent doucement.'],
   ['aurore', 'Aurore', 'De grandes nappes de couleur qui dérivent lentement.'], ['vagues', 'Vagues', 'Des bandes de lumière qui glissent en biais.'],
@@ -270,11 +271,11 @@ const wpUrl = (slot, v) => `${slot === 'login' ? '/api/ui/login-wallpaper' : '/a
 const UI = {
   now: {
     theme: 'violet', mode: 'dark', bg: 'graphite', surface: 'default', bgPreset: 'none', itemColor: 'accent',
-    density: 'comfortable', defaultView: 'tableau', glass: null, anim: 'halo', uiGlow: true,
+    density: 'comfortable', defaultView: 'tableau', glass: null, anim: 'aucune', uiGlow: true,
     wpDim: 35, wpBlur: 4, hasWallpaper: false, wallpaperV: '',
     loginAnim: 'meme', loginTheme: 'meme', loginBgPreset: 'meme', loginGlow: true, loginGlass: null,
     loginWpDim: 35, loginWpBlur: 4, hasLoginWallpaper: false, loginWallpaperV: '',
-    appName: '', subtitle: '', progress: 'shimmer',
+    appName: '', subtitle: '', progress: 'aucun', antiCoilWhine: false,
   },
   media: null,
   screen: 'app',
@@ -292,7 +293,7 @@ function syncWallpaperBackdrop(login) {
   const has = login ? UI.now.hasLoginWallpaper : UI.now.hasWallpaper;
   const ver = login ? UI.now.loginWallpaperV : UI.now.wallpaperV;
   const dim = login ? UI.now.loginWpDim : UI.now.wpDim;
-  const blur = login ? UI.now.loginWpBlur : UI.now.wpBlur;
+  const blur = UI.now.antiCoilWhine ? 0 : (login ? UI.now.loginWpBlur : UI.now.wpBlur);
   const existing = $('#bgwp');
   if (!has) { existing?.remove(); return; }
   const wrap = existing || h('div#bgwp', { 'aria-hidden': 'true' }, h('div.bgwp-img'), h('div.bgwp-dim'));
@@ -335,7 +336,7 @@ function applyUi(ui) {
     density: ['comfortable', 'compact'].includes(ui.density) ? ui.density : 'comfortable',
     defaultView: UI_VIEWS.some(v => v[0] === ui.defaultView) ? ui.defaultView : 'tableau',
     glass: Number.isInteger(ui.glass) && ui.glass >= 0 && ui.glass <= 100 ? ui.glass : null,
-    anim: UI_ANIMS.some(a => a[0] === ui.anim) ? ui.anim : 'halo',
+    anim: UI_ANIMS.some(a => a[0] === ui.anim) ? ui.anim : 'aucune',
     uiGlow: ui.uiGlow !== false,
     wpDim: intIn(ui.wpDim, 0, 80, 35),
     wpBlur: intIn(ui.wpBlur, 0, 24, 4),
@@ -352,11 +353,13 @@ function applyUi(ui) {
     loginWallpaperV: typeof ui.loginWallpaperV === 'string' ? ui.loginWallpaperV : '',
     appName: typeof ui.appName === 'string' ? ui.appName.trim().slice(0, 48) : '',
     subtitle: typeof ui.subtitle === 'string' ? ui.subtitle.trim().slice(0, 64) : '',
-    progress: UI_PROGRESS.some(p => p[0] === ui.progress) ? ui.progress : 'shimmer',
+    progress: UI_PROGRESS.some(p => p[0] === ui.progress) ? ui.progress : 'aucun',
+    antiCoilWhine: ui.antiCoilWhine === true,
   };
   try { localStorage.setItem('dockage.ui', JSON.stringify(UI.now)); } catch {}
   const root = document.documentElement; if (!root) return;
   const login = UI.screen === 'login';
+  const acw = UI.now.antiCoilWhine;
   root.dataset.theme = login && UI.now.loginTheme !== 'meme' ? UI.now.loginTheme : UI.now.theme;
   root.dataset.bg = UI.now.bg;
   root.dataset.surface = UI.now.surface;
@@ -364,12 +367,14 @@ function applyUi(ui) {
   root.dataset.bgPreset = effBgPreset;
   root.dataset.itemColor = UI.now.itemColor;
   root.dataset.density = UI.now.density;
-  root.dataset.progress = UI.now.progress;
-  const anim = login && UI.now.loginAnim !== 'meme' ? UI.now.loginAnim : UI.now.anim;
+  root.dataset.progress = acw ? 'aucun' : UI.now.progress;
+  const rawAnim = login && UI.now.loginAnim !== 'meme' ? UI.now.loginAnim : UI.now.anim;
+  const anim = acw && !UI_SILENT_ANIMS.includes(rawAnim) ? 'aucune' : rawAnim;
   root.dataset.anim = anim;
   root.dataset.glow = login && !UI.now.loginGlow ? 'off' : 'on';
   root.dataset.uiGlow = UI.now.uiGlow ? 'on' : 'off';
-  if (uiMotionAlways()) root.dataset.motion = 'always'; else delete root.dataset.motion;
+  if (acw) root.dataset.antiCoilWhine = 'on'; else delete root.dataset.antiCoilWhine;
+  if (uiMotionAlways() && !acw) root.dataset.motion = 'always'; else delete root.dataset.motion;
   if (UI.now.glass === null) root.style?.removeProperty('--glass-a'); else root.style?.setProperty('--glass-a', String(UI.now.glass / 100));
   if (UI.now.loginGlass === null) { delete root.dataset.loginGlass; root.style?.removeProperty('--login-glass-a'); }
   else { root.dataset.loginGlass = '1'; root.style?.setProperty('--login-glass-a', String(UI.now.loginGlass / 100)); }
@@ -516,7 +521,7 @@ const BG_SCENES = {
 };
 const FX = { canvas: null, raf: 0, resize: null, key: '' };
 function bgFx(kind, light) {
-  const calm = !uiMotionAlways() && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const calm = UI.now.antiCoilWhine || (!uiMotionAlways() && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
   const key = BG_SCENES[kind] && !calm ? `${kind}|${light}` : '';
   if (key === FX.key) return;
   if (FX.raf) cancelAnimationFrame(FX.raf); FX.raf = 0;
