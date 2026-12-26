@@ -4,7 +4,9 @@
   var theme = 'violet', mode = 'dark', bg = 'graphite', surface = 'default', bgPreset = 'none', itemColor = 'accent', density = 'comfortable', anim = 'aucune', progress = 'aucun', uiGlow = 'on', glass = null, loginGlass = null, motion = 'auto', antiCoilWhine = false;
   try {
     var ui = JSON.parse(localStorage.getItem('dockage.ui') || '{}') || {};
-    if (['violet', 'ocean', 'foret', 'cyan', 'indigo', 'ambre', 'rose', 'graphite'].indexOf(ui.theme) > -1) theme = ui.theme;
+    var themeAliases = { foret: 'emerald', ambre: 'amber', graphite: 'slate' };
+    if (typeof ui.theme === 'string' && themeAliases[ui.theme]) ui.theme = themeAliases[ui.theme];
+    if (['violet', 'ocean', 'emerald', 'cyan', 'indigo', 'amber', 'rose', 'slate'].indexOf(ui.theme) > -1) theme = ui.theme;
     if (['graphite', 'nuit', 'moka', 'noir'].indexOf(ui.bg) > -1) bg = ui.bg;
     if (['default', 'accent', 'navy', 'indigo', 'emerald', 'amber', 'rose', 'carbon'].indexOf(ui.surface) > -1) surface = ui.surface;
     if (['none', 'aurora', 'mesh', 'sunset', 'ocean', 'forest', 'cosmos', 'grid', 'dots'].indexOf(ui.bgPreset) > -1) bgPreset = ui.bgPreset;
@@ -23,7 +25,7 @@
     if (['aucune', 'halo', 'aurore'].indexOf(anim) === -1) anim = 'aucune';
     progress = 'aucun';
   }
-  document.documentElement.dataset.theme = theme;
+  document.documentElement.dataset.accent = theme;
   document.documentElement.dataset.mode = mode;
   var metaCs = typeof document.querySelector === 'function' ? document.querySelector('meta[name="color-scheme"]') : null;
   if (metaCs) metaCs.content = mode;

@@ -4,7 +4,9 @@
 const { db, save } = require('./store');
 const wallpaper = require('./wallpaper');
 
-const THEMES = ['violet', 'ocean', 'foret', 'cyan', 'indigo', 'ambre', 'rose', 'graphite'];
+const THEMES = ['violet', 'ocean', 'emerald', 'cyan', 'indigo', 'amber', 'rose', 'slate'];
+const THEME_ALIASES = { foret: 'emerald', ambre: 'amber', graphite: 'slate' };
+const normTheme = v => (typeof v === 'string' && Object.hasOwn(THEME_ALIASES, v)) ? THEME_ALIASES[v] : v;
 const MODES = ['dark', 'light', 'auto'];
 const ANIMS = ['aucune', 'halo', 'aurore', 'vagues', 'grille', 'particules', 'ciel', 'lucioles', 'pluie', 'prisme', 'neige'];
 const BGS = ['graphite', 'nuit', 'moka', 'noir'];
@@ -52,7 +54,7 @@ const cleanText = (v, max) => {
 function clean(body) {
   const out = {};
   const bad = () => Object.assign(new Error('Réglage d’apparence inconnu'), { status: 400 });
-  if (body.theme !== undefined) { if (!THEMES.includes(body.theme)) throw bad(); out.theme = body.theme; }
+  if (body.theme !== undefined) { const t = normTheme(body.theme); if (!THEMES.includes(t)) throw bad(); out.theme = t; }
   if (body.mode !== undefined) { if (!MODES.includes(body.mode)) throw bad(); out.mode = body.mode; }
   if (body.bg !== undefined) { if (!BGS.includes(body.bg)) throw bad(); out.bg = body.bg; }
   if (body.surface !== undefined) { if (!SURFACES.includes(body.surface)) throw bad(); out.surface = body.surface; }
@@ -66,7 +68,7 @@ function clean(body) {
   if (body.wpDim !== undefined) { if (!(Number.isInteger(body.wpDim) && body.wpDim >= 0 && body.wpDim <= 80)) throw bad(); out.wpDim = body.wpDim; }
   if (body.wpBlur !== undefined) { if (!(Number.isInteger(body.wpBlur) && body.wpBlur >= 0 && body.wpBlur <= 24)) throw bad(); out.wpBlur = body.wpBlur; }
   if (body.loginAnim !== undefined) { if (body.loginAnim !== 'meme' && !ANIMS.includes(body.loginAnim)) throw bad(); out.loginAnim = body.loginAnim; }
-  if (body.loginTheme !== undefined) { if (body.loginTheme !== 'meme' && !THEMES.includes(body.loginTheme)) throw bad(); out.loginTheme = body.loginTheme; }
+  if (body.loginTheme !== undefined) { const lt = body.loginTheme === 'meme' ? 'meme' : normTheme(body.loginTheme); if (lt !== 'meme' && !THEMES.includes(lt)) throw bad(); out.loginTheme = lt; }
   if (body.loginBgPreset !== undefined) { if (body.loginBgPreset !== 'meme' && !BG_PRESETS.includes(body.loginBgPreset)) throw bad(); out.loginBgPreset = body.loginBgPreset; }
   if (body.loginGlow !== undefined) { if (typeof body.loginGlow !== 'boolean') throw bad(); out.loginGlow = body.loginGlow; }
   if (body.loginGlass !== undefined) { if (body.loginGlass !== null && !(Number.isInteger(body.loginGlass) && body.loginGlass >= 0 && body.loginGlass <= 100)) throw bad(); out.loginGlass = body.loginGlass; }
@@ -111,7 +113,7 @@ function reset() {
 }
 
 // Page d'accueil ouverte après connexion (« last » = garder le dernier onglet affiché dans l'adresse).
-const START_PAGES = ['tableau-de-bord', 'conteneurs', 'stacks', 'mises-a-jour', 'securite', 'nettoyage', 'serveurs', 'activite', 'reglages', 'last'];
+const START_PAGES = ['tableau-de-bord', 'conteneurs', 'stacks', 'reseaux', 'volumes', 'mises-a-jour', 'securite', 'nettoyage', 'serveurs', 'activite', 'reglages', 'last'];
 const getStartPage = () => START_PAGES.includes(db.startPage) ? db.startPage : 'conteneurs';
 function setStartPage(v) {
   if (!START_PAGES.includes(v)) throw Object.assign(new Error('Page d’accueil inconnue'), { status: 400 });
@@ -119,4 +121,4 @@ function setStartPage(v) {
   return v;
 }
 
-module.exports = { THEMES, MODES, ANIMS, BGS, SURFACES, BG_PRESETS, ITEM_COLORS, VIEWS, DENSITIES, PROGRESS, START_PAGES, DEFAULTS, clean, get, set, reset, getStartPage, setStartPage };
+module.exports = { THEMES, THEME_ALIASES, MODES, ANIMS, BGS, SURFACES, BG_PRESETS, ITEM_COLORS, VIEWS, DENSITIES, PROGRESS, START_PAGES, DEFAULTS, clean, get, set, reset, getStartPage, setStartPage };

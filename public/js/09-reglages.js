@@ -17,7 +17,7 @@ function renderSettings(sub) {
     h('span.settext', h('b', c.title), h('span', c.hint)),
     c.alert?.() ? h('span.setalert', { title: 'À regarder' }) : null)));
   const body = h('div.setbody#setbody');
-  $('#page').append(h('div.page', pageHead('Réglages', typeof APP_VERSION === 'string' && APP_VERSION ? `Dockage v${APP_VERSION}` : ''), h('div.settings', nav, body)));
+  $('#page').append(h('div.page', pageHead('Paramètres', typeof APP_VERSION === 'string' && APP_VERSION ? `Dockage v${APP_VERSION}` : ''), h('div.settings', nav, body)));
   body.append(h('div.sethead', h('h2', cat.title), h('p.muted', cat.hint)));
   cat.render(body);
 }
@@ -27,12 +27,14 @@ const START_PAGE_OPTS = [
   ['tableau-de-bord', 'Tableau de bord', 'Synthèse de l’état global, ressources, alertes et activité récente.'],
   ['conteneurs', 'Conteneurs', 'Vue d’ensemble des conteneurs, CPU, mémoire et disques.'],
   ['stacks', 'Stacks', 'Gestion des stacks Docker Compose, éditeur YAML et .env.'],
+  ['reseaux', 'Réseaux', 'Inventaire, création et nettoyage des réseaux Docker.'],
+  ['volumes', 'Volumes', 'Inventaire, création et nettoyage des volumes Docker.'],
   ['mises-a-jour', 'Mises à jour', 'Nouvelles versions disponibles et mises à jour automatiques.'],
   ['securite', 'Sécurité', 'Jauge de gravité globale et failles CVE des images.'],
   ['nettoyage', 'Nettoyage', 'Anciennes images inutilisées à supprimer.'],
   ['serveurs', 'Serveurs', 'Vue d’ensemble et statistiques de vos serveurs Docker.'],
   ['activite', 'Activité', 'Journal des actions et mises à jour récentes.'],
-  ['reglages', 'Réglages', 'Compte, sécurité, alertes et horaires.'],
+  ['reglages', 'Paramètres', 'Compte, sécurité, alertes et horaires.'],
   ['last', 'Dernière page ouverte', 'Reprendre l’onglet qui était ouvert avant la déconnexion.'],
 ];
 
@@ -641,7 +643,7 @@ async function paintCveSettings(st) {
 
   fill(card,
     h('h3', icon('shield'), 'Failles de sécurité (CVE · Trivy)'),
-    h('p.muted', { style: 'font-size:13px;margin-bottom:14px' }, 'Analyse vos images Docker une par une (serveur local et agents distants en ligne) via un conteneur éphémère Trivy durci (socket en lecture seule, cache dans le volume dockage-trivy-cache). Les nouvelles CVE critiques ou hautes peuvent aussi déclencher une alerte dans Réglages › Alertes.'),
+    h('p.muted', { style: 'font-size:13px;margin-bottom:14px' }, 'Analyse vos images Docker une par une (serveur local et agents distants en ligne) via un conteneur éphémère Trivy durci (socket en lecture seule, cache dans le volume dockage-trivy-cache). Les nouvelles CVE critiques ou hautes peuvent aussi déclencher une alerte dans Paramètres › Alertes.'),
     h('form', { onsubmit: async e => {
       e.preventDefault(); err.textContent = '';
       await busy(saveBtn, async () => {
@@ -1308,6 +1310,9 @@ function paintLook() {
     h('div',
       h('h3', { style: 'margin-top:22px' }, icon('moon'), 'Clair ou sombre'),
       h('div.seg.modes', { role: 'radiogroup', 'aria-label': 'Mode' }, MODES.map(([key, name]) => h('button' + (UI.now.mode === key ? '.on' : ''), { type: 'button', role: 'radio', 'aria-checked': String(UI.now.mode === key), onclick: () => save({ mode: key }) }, name)))),
+    h('div',
+      h('h3', { style: 'margin-top:22px' }, icon('rows'), 'Densité'),
+      h('div.seg.modes', { role: 'radiogroup', 'aria-label': 'Densité' }, UI_DENSITIES.map(([key, name]) => h('button' + (UI.now.density === key ? '.on' : ''), { type: 'button', role: 'radio', 'aria-checked': String(UI.now.density === key), onclick: () => save({ density: key }) }, name)))),
     h('div.look-split', { style: 'margin-top:16px' },
       h('div.field', h('label', 'Vue par défaut'), viewSel),
       h('div.field', h('label', 'Page à l’ouverture'), startSel)),
@@ -1459,7 +1464,7 @@ function buildWallpaperControls({ slot, has, version, dim, blur, dimKey, blurKey
 function paintLogin(save) {
   const card = $('#cardlogin'); if (!card) return;
   const light = document.documentElement?.dataset?.mode === 'light';
-  const effectiveGlass = UI.now.loginGlass ?? UI.now.glass ?? (light ? 82 : 0);
+  const effectiveGlass = UI.now.loginGlass ?? UI.now.glass ?? (light ? 82 : 88);
 
   // Aperçu miniature en direct de l'écran de connexion
   const previewWrap = h('div.login-prev');
@@ -1581,7 +1586,7 @@ function paintLogin(save) {
 function paintBackground(save) {
   const card = $('#cardbg'); if (!card) return;
   const light = document.documentElement?.dataset?.mode === 'light';
-  const value = UI.now.glass ?? (light ? 82 : 0);
+  const value = UI.now.glass ?? (light ? 82 : 88);
   const shown = h('span.glassval', `${value} %`);
   const range = h('input', {
     type: 'range', min: 0, max: 100, step: 5, 'aria-label': 'Opacité des fenêtres',

@@ -292,7 +292,7 @@ function paintDisks() {
       h('div.disk-top', h('b', d.name), d.docker ? h('span.tag', 'Docker') : null, h('span.disk-pct', pct(d.pct))),
       h('div.cmeter-bar', h('i', { style: `width:${Math.max(1, Math.min(100, d.pct)).toFixed(1)}%` })),
       h('div.disk-meta', [`${bytes(d.free)} libres sur ${bytes(d.size, 0)}`, d.path, d.fs].filter(Boolean).join(' · ')))),
-    S.disks.visible ? h('p.faint.disk-note', `Alerte (Réglages › Alertes) au-delà de ${alert} % (DISK_ALERT dans .env).`)
+    S.disks.visible ? h('p.faint.disk-note', `Alerte (Paramètres › Alertes) au-delà de ${alert} % (DISK_ALERT dans .env).`)
       : h('p.faint.disk-note', 'Seul le disque de Docker est visible : pour voir tous les disques du NAS, relancez Dockage avec son nouveau docker-compose.yml (docker compose up -d dans son dossier).')));
 }
 

@@ -20,9 +20,9 @@ const PAGES = {
   nettoyage: { title: 'Nettoyage', icon: 'broom', render: () => renderCleanup() },
   serveurs: { title: 'Serveurs', icon: 'server', render: () => renderServers() },
   activite: { title: 'Activité', icon: 'activity', render: () => renderActivity() },
-  reglages: { title: 'Réglages', icon: 'settings', render: sub => renderSettings(sub) },
+  reglages: { title: 'Paramètres', icon: 'settings', render: sub => renderSettings(sub) },
 };
-const START_PAGES = ['tableau-de-bord', 'conteneurs', 'stacks', 'mises-a-jour', 'securite', 'nettoyage', 'serveurs', 'activite', 'reglages', 'last'];
+const START_PAGES = ['tableau-de-bord', 'conteneurs', 'stacks', 'reseaux', 'volumes', 'mises-a-jour', 'securite', 'nettoyage', 'serveurs', 'activite', 'reglages', 'last'];
 function startPage() {
   const fromSrv = S.overview?.startPage;
   if (START_PAGES.includes(fromSrv)) { try { localStorage.setItem('dockage.startPage', fromSrv); } catch {} return fromSrv; }
@@ -112,13 +112,34 @@ async function startApp({ afterLogin = false } = {}) {
       try { localStorage.setItem(SIDE_COLLAPSE_KEY, next ? '1' : '0'); } catch {}
     },
   }, icon('chevron'));
+  const isLightMode = () => document.documentElement?.dataset?.mode === 'light';
+  const modeBtn = h('button.btn.ghost.sm.side-mode#side-mode', {
+    type: 'button',
+    title: isLightMode() ? 'Passer en mode sombre' : 'Passer en mode clair',
+    'aria-label': isLightMode() ? 'Passer en mode sombre' : 'Passer en mode clair',
+    onclick: async () => {
+      const nextMode = isLightMode() ? 'dark' : 'light';
+      const before = { ...UI.now };
+      applyUi({ ...UI.now, mode: nextMode });
+      if (S.page === 'reglages' && typeof paintLook === 'function' && $('#cardlook')) paintLook();
+      try {
+        applyUi(await api('PUT', '/api/ui', { mode: nextMode }));
+      } catch (e) {
+        applyUi(before);
+        toast(e.message, 'err');
+      }
+      if (S.page === 'reglages' && typeof paintLook === 'function' && $('#cardlook')) paintLook();
+    },
+  }, icon(isLightMode() ? 'moon' : 'sun'));
   const side = h('aside.side', h('div.brand', logoSvg(), h('div.brand-txt',
       h('b#brand-name', brandName()),
       h('small#brand-sub', brandSub('Gestion des conteneurs'))), collapseBtn),
     nav,
     h('div.side-foot', unsafeHttp() ? h('button.httpwarn', { onclick: riskModal, title: 'Pourquoi c’est risqué' }, icon('alert'), h('span.nav-lbl', 'Connexion non chiffrée')) : null,
       h('div.hostcard#hostcard'),
-      h('button.btn.ghost.sm.side-logout', { onclick: logout, title: 'Se déconnecter' }, icon('logout'), h('span.nav-lbl', 'Se déconnecter')),
+      h('div.side-actions',
+        h('button.btn.ghost.sm.side-logout', { onclick: logout, title: 'Se déconnecter' }, icon('logout'), h('span.nav-lbl', 'Se déconnecter')),
+        modeBtn),
       typeof APP_VERSION === 'string' && APP_VERSION ? h('div.side-ver', 'v' + APP_VERSION) : null));
   const main = h('main.main', h('div.mobile-top', h('button.ib', { type: 'button', onclick: e => { e.stopPropagation(); side.classList.toggle('open'); }, 'aria-label': 'Menu' }, icon('menu')), logoSvg('logo'), h('b#mobile-brand-name', brandName())),
     h('div#page'));

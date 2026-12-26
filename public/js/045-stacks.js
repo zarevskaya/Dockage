@@ -112,7 +112,7 @@ function paintStacksList() {
   if (notice && S.node !== 'all' && !dirs.length) {
     fill(notice, h('div.ibanner.glass', h('div.ihead', h('div.iglow', icon('layers')),
       h('div', h('h3', 'Configurez STACKS_DIRS pour éditer et créer des stacks'),
-        h('p', 'Ajoutez vos dossiers de stacks (montés en 1:1 en lecture/écriture) dans Réglages › Mises à jour ou dans votre docker-compose.yml (ex. STACKS_DIRS=/opt/stacks).')))));
+        h('p', 'Ajoutez vos dossiers de stacks (montés en 1:1 en lecture/écriture) dans Paramètres › Mises à jour ou dans votre docker-compose.yml (ex. STACKS_DIRS=/opt/stacks).')))));
   } else if (notice && !notice.dataset.keep) {
     clear(notice);
   }
@@ -429,7 +429,7 @@ async function renderStackDetail(page, project) {
                 h('span.spacer'),
                 h('div.sed-svc-acts',
                   h('button.ib', { title: 'Journaux', onclick: e => { e.stopPropagation(); openDrawer(c.id, 'logs', s.nodeId); } }, icon('logs')),
-                  c.state === 'running' && !c.self && !s.readOnly ? h('button.ib', { title: 'Console', onclick: e => { e.stopPropagation(); openDrawer(c.id, 'console', s.nodeId); } }, icon('layers')) : null)),
+                  c.state === 'running' && !c.self && !s.readOnly ? h('button.ib', { title: 'Console', onclick: e => { e.stopPropagation(); openDrawer(c.id, 'console', s.nodeId); } }, icon('terminal')) : null)),
               h('div.sed-svc-img.mono', { title: c.image }, c.image),
               c.ports?.length ? h('div.sed-svc-ports', c.ports.slice(0, 3).map(p => h('span.chip.mono', `${p.public}→${p.private}`))) : null)))
         : h('div.sed-side-empty', icon('box'), h('span', 'Aucun conteneur créé')));
@@ -666,7 +666,7 @@ async function renderStackDetail(page, project) {
               h('div.cname', dotOf(c), h('div', h('b', c.name), h('span.img', c.image))),
               h('div.chips', h('span.chip', c.service), ...(c.networks || []).slice(0, 2).map(n => h('span.chip.mono', n))),
               h('div.cactions', h('button.ib', { title: 'Journaux', onclick: e => { e.stopPropagation(); openDrawer(c.id, 'logs', s.nodeId); } }, icon('logs')),
-                c.state === 'running' && !c.self && !s.readOnly ? h('button.ib', { title: 'Console', onclick: e => { e.stopPropagation(); openDrawer(c.id, 'console', s.nodeId); } }, icon('layers')) : null)))));
+                c.state === 'running' && !c.self && !s.readOnly ? h('button.ib', { title: 'Console', onclick: e => { e.stopPropagation(); openDrawer(c.id, 'console', s.nodeId); } }, icon('terminal')) : null)))));
         }
         paintStatusBar();
       }
@@ -734,7 +734,7 @@ function renderStackLogsTab(container, project, nodeId) {
   const out = h('div.logs');
   let follow = true, filter = '', count = 0, es = null, tail = 200;
   const MAX = 4000;
-  const SVC_COLORS = ['#7cc7ff', '#9be9a8', '#f7b955', '#c4a7ff', '#ff9ec7', '#6ee7d8'];
+  const SVC_COLORS = ['var(--svc-c0)', 'var(--svc-c1)', 'var(--svc-c2)', 'var(--svc-c3)', 'var(--svc-c4)', 'var(--svc-c5)'];
   const svcMap = new Map();
   const svcColor = svc => {
     if (!svcMap.has(svc)) svcMap.set(svc, SVC_COLORS[svcMap.size % SVC_COLORS.length]);
@@ -892,7 +892,7 @@ async function openCreateStackModal(preset = null) {
       if (!dirs.length) {
         fill(rootSel, h('option', { value: '' }, 'Aucun STACKS_DIRS configuré'));
         errEl.textContent = targetNode === 'local'
-          ? 'Aucun STACKS_DIRS configuré sur le serveur local (Réglages › Mises à jour ou .env).'
+          ? 'Aucun STACKS_DIRS configuré sur le serveur local (Paramètres › Mises à jour ou .env).'
           : 'Aucun STACKS_DIRS configuré sur cet agent distant (ajoutez STACKS_DIRS dans son docker-compose.yml).';
         return;
       }

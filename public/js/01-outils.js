@@ -228,9 +228,11 @@ function sparkline(values, { max, height = 24, fill = true, id = 'g' + Math.rand
 }
 
 /* ---------- Apparence (Réglages › Apparence ; voir src/ui.js et public/theme.js) ---------- */
-const UI_THEMES = [['violet', 'Violet', '#8b7bff', '#2fd4f0'], ['ocean', 'Bleu ciel', '#3b82f6', '#22d3ee'], ['foret', 'Émeraude', '#3fa37c', '#8fd9c4'],
-  ['cyan', 'Turquoise', '#06b6d4', '#67e8f9'], ['indigo', 'Indigo', '#6366f1', '#a5b4fc'], ['ambre', 'Ambre', '#e8962e', '#f5cf6b'],
-  ['rose', 'Corail', '#f43f5e', '#fb923c'], ['graphite', 'Graphite', '#9aa1ad', '#d6d9df']];
+const UI_THEMES = [['violet', 'Violet', '#8b7bff', '#2fd4f0'], ['ocean', 'Bleu ciel', '#3b82f6', '#22d3ee'], ['emerald', 'Émeraude', '#3fa37c', '#8fd9c4'],
+  ['cyan', 'Turquoise', '#06b6d4', '#67e8f9'], ['indigo', 'Indigo', '#6366f1', '#a5b4fc'], ['amber', 'Ambre', '#e8962e', '#f5cf6b'],
+  ['rose', 'Corail', '#f43f5e', '#fb923c'], ['slate', 'Graphite', '#9aa1ad', '#d6d9df']];
+const UI_THEME_ALIASES = { foret: 'emerald', ambre: 'amber', graphite: 'slate' };
+const normUiTheme = v => (typeof v === 'string' && Object.hasOwn(UI_THEME_ALIASES, v)) ? UI_THEME_ALIASES[v] : v;
 const UI_SILENT_ANIMS = ['aucune', 'halo', 'aurore'];
 // Animations de fond : clé, nom, description (socle commun aux 3 applications).
 const UI_ANIMS = [['aucune', 'Aucune', 'Fond fixe, sans mouvement.'], ['halo', 'Halo', 'Les reflets d’origine, qui respirent doucement.'],
@@ -249,7 +251,7 @@ const UI_PROGRESS = [['aucun', 'Sobre', 'Dégradé simple aux couleurs du thème
   ['rayures', 'Rayures animées', 'Fines bandes obliques qui avancent en continu.'],
   ['flux', 'Dégradé fluide', 'Les couleurs du thème qui ondulent doucement.'],
   ['neon', 'Reflet + pointe', 'Reflet glissant et pointe lumineuse combinés.']];
-const UI_DENSITIES = [['comfortable', 'Confortable'], ['compact', 'Compacte']];
+const UI_DENSITIES = [['comfortable', 'Confort'], ['compact', 'Compact']];
 const UI_SURFACES = [
   ['default', 'Neutre', '#0f172a'], ['accent', 'Assortie accent', 'var(--v)'], ['navy', 'Bleu nuit', '#0c2340'],
   ['indigo', 'Indigo', '#1e1b4b'], ['emerald', 'Émeraude', '#06332a'], ['amber', 'Ambre chaud', '#35220a'],
@@ -349,8 +351,10 @@ function syncBrandText() {
 function applyUi(ui) {
   if (!ui) return;
   const intIn = (v, min, max, def) => Number.isInteger(v) && v >= min && v <= max ? v : def;
+  const normT = normUiTheme(ui.theme);
+  const normLT = ui.loginTheme === 'meme' ? 'meme' : normUiTheme(ui.loginTheme);
   UI.now = {
-    theme: UI_THEMES.some(t => t[0] === ui.theme) ? ui.theme : 'violet',
+    theme: UI_THEMES.some(t => t[0] === normT) ? normT : 'violet',
     mode: ['dark', 'light', 'auto'].includes(ui.mode) ? ui.mode : 'dark',
     bg: UI_BGS.some(b => b[0] === ui.bg) ? ui.bg : 'graphite',
     surface: UI_SURFACES.some(s => s[0] === ui.surface) ? ui.surface : 'default',
@@ -366,7 +370,7 @@ function applyUi(ui) {
     hasWallpaper: !!ui.hasWallpaper,
     wallpaperV: typeof ui.wallpaperV === 'string' ? ui.wallpaperV : '',
     loginAnim: UI_ANIMS.some(a => a[0] === ui.loginAnim) ? ui.loginAnim : 'meme',
-    loginTheme: UI_THEMES.some(t => t[0] === ui.loginTheme) ? ui.loginTheme : 'meme',
+    loginTheme: UI_THEMES.some(t => t[0] === normLT) ? normLT : 'meme',
     loginBgPreset: UI_BG_PRESETS.some(p => p[0] === ui.loginBgPreset) ? ui.loginBgPreset : 'meme',
     loginGlow: ui.loginGlow !== false,
     loginGlass: Number.isInteger(ui.loginGlass) && ui.loginGlass >= 0 && ui.loginGlass <= 100 ? ui.loginGlass : null,
@@ -383,7 +387,7 @@ function applyUi(ui) {
   const root = document.documentElement; if (!root) return;
   const login = UI.screen === 'login';
   const acw = UI.now.antiCoilWhine;
-  root.dataset.theme = login && UI.now.loginTheme !== 'meme' ? UI.now.loginTheme : UI.now.theme;
+  root.dataset.accent = login && UI.now.loginTheme !== 'meme' ? UI.now.loginTheme : UI.now.theme;
   root.dataset.bg = UI.now.bg;
   root.dataset.surface = UI.now.surface;
   const effBgPreset = login && UI.now.loginBgPreset !== 'meme' ? UI.now.loginBgPreset : UI.now.bgPreset;
@@ -404,6 +408,13 @@ function applyUi(ui) {
   if (!UI.media && window.matchMedia) { UI.media = window.matchMedia('(prefers-color-scheme: light)'); UI.media.addEventListener?.('change', () => applyUi(UI.now)); }
   const light = UI.now.mode === 'light' || (UI.now.mode === 'auto' && !!UI.media?.matches);
   root.dataset.mode = light ? 'light' : 'dark';
+  const modeBtn = $('#side-mode');
+  if (modeBtn) {
+    const lbl = light ? 'Passer en mode sombre' : 'Passer en mode clair';
+    modeBtn.title = lbl;
+    modeBtn.setAttribute('aria-label', lbl);
+    fill(modeBtn, icon(light ? 'moon' : 'sun'));
+  }
   syncPresetBackdrop(effBgPreset);
   syncWallpaperBackdrop(login);
   bgFx(anim, light);

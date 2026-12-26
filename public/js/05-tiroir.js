@@ -210,8 +210,8 @@ async function openDrawer(id, tab = 'apercu', nodeId = null) {
       const isRo = !!(data.readOnly || x?.readOnly || (S.node !== 'all' && S.overview?.node?.readOnly));
       if (!data.enabled) {
         fill(box, h('div.card.glass', h('h3', icon('shield'), 'Analyse des failles CVE désactivée'),
-          h('p', 'Activez l’analyse CVE (Trivy) dans Réglages › Mises à jour pour détecter les vulnérabilités de vos images et accélérer les correctifs.'),
-          h('button.btn.primary', { type: 'button', onclick: () => { closeDrawer(); location.hash = '#/reglages/mises-a-jour'; } }, icon('settings'), 'Ouvrir les réglages')));
+          h('p', 'Activez l’analyse CVE (Trivy) dans Paramètres › Mises à jour pour détecter les vulnérabilités de vos images et accélérer les correctifs.'),
+          h('button.btn.primary', { type: 'button', onclick: () => { closeDrawer(); location.hash = '#/reglages/mises-a-jour'; } }, icon('settings'), 'Ouvrir les paramètres')));
         return;
       }
       const scan = data.scan;
@@ -253,7 +253,7 @@ async function openDrawer(id, tab = 'apercu', nodeId = null) {
             h('p', data.updateAvailable && !data.self
               ? 'Une nouvelle image est disponible sur le registre : vous pouvez patcher ce conteneur maintenant (avec retour en arrière automatique).'
               : data.self
-                ? 'Pour mettre à jour Dockage lui-même, ouvrez Réglages › Dockage › Mettre à jour Dockage.'
+                ? 'Pour mettre à jour Dockage lui-même, ouvrez Paramètres › Dockage › Mettre à jour Dockage.'
                 : 'Aucune nouvelle image publiée pour cette étiquette pour le moment.'),
             h('p.faint', { style: 'font-size:12px;margin-top:4px' }, `Analysé ${ago(scan.at)} · ${counts.fixable || 0} avec correctif amont`)),
           h('div.row', { style: 'flex-wrap:wrap;justify-content:flex-end' }, patchBtn, checkBtn, scanBtn));
@@ -381,6 +381,29 @@ async function openDrawer(id, tab = 'apercu', nodeId = null) {
       ro = null;
     };
 
+    const readTermTheme = () => {
+      const cs = typeof getComputedStyle === 'function' ? getComputedStyle(document.documentElement) : null;
+      const bg = cs?.getPropertyValue('--code-bg').trim() || '#06060b';
+      const fg = cs?.getPropertyValue('--code-text').trim() || '#d4d4e4';
+      const accent = cs?.getPropertyValue('--v').trim() || '#8b7bff';
+      const vRgb = cs?.getPropertyValue('--v-rgb').trim() || '139,123,255';
+      return {
+        background: bg,
+        foreground: fg,
+        cursor: accent,
+        cursorAccent: bg,
+        selectionBackground: `rgba(${vRgb}, 0.35)`,
+      };
+    };
+
+    let mo = null;
+    if (typeof MutationObserver === 'function') {
+      mo = new MutationObserver(() => {
+        if (term) term.options.theme = readTermTheme();
+      });
+      mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-accent', 'data-mode', 'data-bg', 'data-surface'] });
+    }
+
     let connSeq = 0;
     const connect = async () => {
       const seq = ++connSeq;
@@ -397,8 +420,8 @@ async function openDrawer(id, tab = 'apercu', nodeId = null) {
           term = new window.Terminal({
             cursorBlink: true,
             fontSize: 13,
-            fontFamily: '"Geist Mono Variable", "Geist Mono", ui-monospace, monospace',
-            theme: { background: '#090b12', foreground: '#e6e8f0', cursor: '#8b7bff' },
+            fontFamily: '"Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+            theme: readTermTheme(),
           });
           fitAddon = new window.FitAddon.FitAddon();
           term.loadAddon(fitAddon);
@@ -452,6 +475,8 @@ async function openDrawer(id, tab = 'apercu', nodeId = null) {
     return () => {
       disposed = true;
       teardown();
+      try { mo?.disconnect(); } catch {}
+      mo = null;
       try { term?.dispose(); } catch {}
       term = null;
     };

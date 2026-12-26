@@ -94,7 +94,7 @@ function updateSecurity() {
   const list = o.containers || [];
 
   if (sub) {
-    if (!enabled) sub.textContent = 'Analyse CVE désactivée (activable dans Réglages › Mises à jour)';
+    if (!enabled) sub.textContent = 'Analyse CVE désactivée (activable dans Paramètres › Mises à jour)';
     else if (cveSt.running) {
       const tot = cveSt.batchTotal || ((cveSt.batchDone || 0) + (cveSt.queued || 0) + 1);
       const done = Math.min(tot, cveSt.batchDone || 0);
@@ -109,7 +109,7 @@ function updateSecurity() {
     const roNode = S.node !== 'all' && S.node !== 'local' && o.node?.readOnly;
     scanBtn.hidden = !!roNode;
     scanBtn.disabled = !!cveSt.running;
-    fill(scanBtn, icon(enabled ? 'shield' : 'settings'), !enabled ? 'Activer dans Réglages' : cveSt.running ? 'Analyse en cours…' : 'Analyser maintenant');
+    fill(scanBtn, icon(enabled ? 'shield' : 'settings'), !enabled ? 'Activer dans Paramètres' : cveSt.running ? 'Analyse en cours…' : 'Analyser maintenant');
   }
 
   if (!enabled) {
@@ -119,8 +119,8 @@ function updateSecurity() {
       h('div.glow', icon('shield')),
       h('div', { style: 'flex:1' },
         h('h3', 'Analyse des failles CVE (Trivy) désactivée'),
-        h('p', 'Activez l’analyse CVE dans Réglages › Mises à jour pour scanner vos images Docker (serveur local et agents distants), suivre la gravité globale, recevoir des alertes Gotify/e-mail et accélérer les correctifs.')),
-      h('button.btn.primary', { type: 'button', onclick: () => { location.hash = '#/reglages/mises-a-jour'; } }, icon('settings'), 'Ouvrir les réglages')));
+        h('p', 'Activez l’analyse CVE dans Paramètres › Mises à jour pour scanner vos images Docker (serveur local et agents distants), suivre la gravité globale, recevoir des alertes Gotify/e-mail et accélérer les correctifs.')),
+      h('button.btn.primary', { type: 'button', onclick: () => { location.hash = '#/reglages/mises-a-jour'; } }, icon('settings'), 'Ouvrir les paramètres')));
     return;
   }
 
