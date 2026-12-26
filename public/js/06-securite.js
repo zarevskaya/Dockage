@@ -188,10 +188,9 @@ function updateSecurity() {
       },
     }, 'Voir les patchs', icon('chevron'))) : null);
 
+  if (!cveSt.running) cvePctMonotonic(null);
   const progressBanner = cveSt.running ? (() => {
-    const tot = Math.max(1, cveSt.batchTotal || ((cveSt.batchDone || 0) + (cveSt.queued || 0) + 1));
-    const done = Math.min(tot, cveSt.batchDone || 0);
-    const pctVal = Math.max(5, Math.min(99, Math.round(((done + 0.35) / tot) * 100)));
+    const { done, tot, pctVal } = cvePctMonotonic(cveSt);
     return h('div.banner.glass', { style: 'margin-bottom:16px' },
       h('div.glow', icon('shield')),
       h('div', { style: 'flex:1' },

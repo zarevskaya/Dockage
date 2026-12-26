@@ -165,6 +165,29 @@ function progressBar(p, cls = '', pfx = null) {
     ...(pfx ? { 'data-pfx': pfx } : {}),
   }, h('i', { style: `width:${v}%` }));
 }
+// Met à jour une barre de progression en place (sans détruire le DOM → transition CSS fluide et zéro clignotement).
+function updateProgressBar(el, p, cls = null) {
+  if (!el) return;
+  const v = Math.max(0, Math.min(100, Math.round(Number(p) || 0)));
+  const active = (v > 0 && v < 100) || !!el.getAttribute?.('data-pfx');
+  el.setAttribute?.('aria-valuenow', String(v));
+  el.classList?.toggle?.('active', active);
+  if (cls !== null) {
+    const tokens = new Set(String(cls || '').trim().split(/[\s.]+/).filter(Boolean));
+    for (const c of ['ok', 'warn', 'indeterminate', 'lg']) el.classList?.toggle?.(c, tokens.has(c));
+  }
+  const bar = el.querySelector?.('i') || el.firstChild;
+  if (bar?.style) bar.style.width = `${v}%`;
+}
+let cveHighPct = 0;
+function cvePctMonotonic(cur) {
+  if (!cur?.running) { cveHighPct = 0; return { done: 0, tot: 1, pctVal: 0 }; }
+  const tot = Math.max(1, cur.batchTotal || ((cur.batchDone || 0) + (cur.queued || 0) + 1));
+  const done = Math.min(tot, cur.batchDone || 0);
+  const raw = Math.max(5, Math.min(99, Math.round(((done + 0.35) / tot) * 100)));
+  cveHighPct = Math.max(cveHighPct, raw);
+  return { done, tot, pctVal: cveHighPct };
+}
 
 /* ---------- Notifications ---------- */
 function toast(text, kind = 'info', ms = 4500) {

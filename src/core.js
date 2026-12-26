@@ -243,16 +243,17 @@ function createCheckRunner({ getChecks, setCheck, deleteCheck, onDone, selfLabel
   };
 }
 
-// Suit l'avancement du téléchargement + extraction par couche Docker et renvoie un pourcentage continu (8 → 68 %).
+// Suit l'avancement du téléchargement + extraction par couche Docker (pondéré par la taille en octets) → 8 → 68 %.
 function pullTracker(progress) {
-  const layers = new Map(); // id -> { dl: 0..1, ex: 0..1, done: boolean }
+  const layers = new Map(); // id -> { dl: 0..1, ex: 0..1, size: number, done: boolean, cached: boolean }
   let lastPct = 8;
   return ev => {
     if (!ev || !ev.id) return;
     const st = String(ev.status || '');
-    const l = layers.get(ev.id) || { dl: 0, ex: 0, done: false };
+    const l = layers.get(ev.id) || { dl: 0, ex: 0, size: 0, done: false, cached: false };
     const cur = Number(ev.progressDetail?.current) || 0;
     const tot = Number(ev.progressDetail?.total) || 0;
+    if (tot > 0) l.size = Math.max(l.size, tot);
     const ratio = tot > 0 ? Math.min(1, Math.max(0, cur / tot)) : null;
     let phase = null;
     if (/Downloading/i.test(st)) {
@@ -265,16 +266,28 @@ function pullTracker(progress) {
       l.dl = 1;
       if (ratio !== null) l.ex = Math.max(l.ex, ratio);
       phase = 'Extraction de l’image…';
-    } else if (/Pull complete|Already exists/i.test(st)) {
+    } else if (/Already exists/i.test(st)) {
+      l.dl = 1; l.ex = 1; l.done = true; l.cached = true;
+    } else if (/Pull complete/i.test(st)) {
       l.dl = 1; l.ex = 1; l.done = true;
     } else {
       layers.set(ev.id, l);
       return;
     }
     layers.set(ev.id, l);
-    let sum = 0;
-    for (const v of layers.values()) sum += v.done ? 1 : (v.dl * 0.65 + v.ex * 0.35);
-    const pct = Math.max(lastPct, Math.min(68, 8 + Math.round((sum / layers.size) * 60)));
+    let knownBytes = 0, knownCount = 0;
+    for (const v of layers.values()) {
+      if (v.size > 0) { knownBytes += v.size; knownCount++; }
+    }
+    const fallbackWeight = knownCount > 0 ? Math.max(1, knownBytes / knownCount) : 1;
+    let weightedDone = 0, weightedTotal = 0;
+    for (const v of layers.values()) {
+      const w = v.size > 0 ? v.size : (v.cached ? fallbackWeight * 0.05 : fallbackWeight);
+      weightedTotal += w;
+      weightedDone += w * (v.done ? 1 : (v.dl * 0.65 + v.ex * 0.35));
+    }
+    const ratioAll = weightedTotal > 0 ? weightedDone / weightedTotal : 0;
+    const pct = Math.max(lastPct, Math.min(68, 8 + Math.round(ratioAll * 60)));
     lastPct = pct;
     progress(pct, phase || 'Téléchargement de l’image…');
   };

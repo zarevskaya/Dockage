@@ -1,7 +1,7 @@
 /* Page « Mises à jour » : ce qui peut être mis à jour (sur tous les serveurs ou par serveur), fenêtre pop-up unifiée de progression, réglage automatique, historique. */
 
 // Mises à jour décochées par vous (clé « nodeId:nom » ; les nouvelles sont cochées d'office). Gardé le temps de la visite.
-const UP = { off: new Set(), batch: null, modalOpen: false, modalEl: null, modalKey: null, modalSig: '', autoCloseTimer: null };
+const UP = { off: new Set(), batch: null, modalOpen: false, modalEl: null, modalKey: null, modalSig: '', modalStructSig: '', autoCloseTimer: null };
 const upKey = c => `${c.nodeId || S.node || 'local'}:${c.name}`;
 const jobKey = j => `${j.nodeId || S.node || 'local'}:${j.name}`;
 
@@ -67,6 +67,7 @@ function closeUpdateModal(clearBatch = false) {
   if (UP.autoCloseTimer) { clearTimeout(UP.autoCloseTimer); UP.autoCloseTimer = null; }
   UP.modalOpen = false;
   UP.modalSig = '';
+  UP.modalStructSig = '';
   if (UP.modalEl) { UP.modalEl.remove(); UP.modalEl = null; }
   if (UP.modalKey) { document.removeEventListener('keydown', UP.modalKey); UP.modalKey = null; }
   if (clearBatch || !runningJobs().length) UP.batch = null;
@@ -83,6 +84,7 @@ function syncUpdateModal() {
   const batchJobs = getBatchJobs();
   if (!UP.modalOpen || !batchJobs.length) {
     UP.modalSig = '';
+    UP.modalStructSig = '';
     if (UP.modalEl) { UP.modalEl.remove(); UP.modalEl = null; }
     if (UP.modalKey) { document.removeEventListener('keydown', UP.modalKey); UP.modalKey = null; }
     if (!runningJobs().length && !UP.modalOpen) UP.batch = null;
@@ -96,6 +98,7 @@ function syncUpdateModal() {
   const sig = JSON.stringify([isAll, st.globalPct, st.allDone, ordered.map(j => [j.id, j.state, jobPct(j), jobPhase(j), j.result || '', j.error || '', j.steps?.length || 0, j.logs?.length || 0])]);
   if (UP.modalEl && UP.modalEl.isConnected && UP.modalSig === sig) return;
   UP.modalSig = sig;
+  const structSig = JSON.stringify([isAll, st.total, st.allDone, ordered.map(j => [j.id, j.state, j.result || '', j.error || '', j.steps?.length || 0, j.logs?.length || 0])]);
 
   let title;
   if (st.total === 1) {
@@ -117,21 +120,24 @@ function syncUpdateModal() {
         ? `${st.running.length} conteneurs en cours en parallèle`
         : 'Démarrage de la file…';
 
+  const isSingle = st.total === 1;
   const STATE_CHIP = { queued: ['En attente', ''], running: ['En cours', '.update'], ok: ['Réussie', '.ok'], err: ['Échec', '.err'] };
   const itemView = j => {
     const [lbl, cls] = STATE_CHIP[j.state] || ['En cours', ''];
-    const p = jobPct(j);
+    const p = j.state === 'ok' || j.state === 'err' ? 100 : jobPct(j);
+    const showBar = j.state === 'running' || (isSingle && (j.state === 'ok' || j.state === 'err'));
+    const itemBarCls = j.state === 'ok' ? 'ok' : j.state === 'err' ? 'warn' : '';
     const showSteps = (j.state === 'running' || j.state === 'err') && j.steps?.length;
-    return h('div.upm-item' + (j.state === 'running' ? '.active' : ''),
+    return h('div.upm-item' + (j.state === 'running' ? '.active' : ''), { 'data-job-key': jobKey(j) },
       h('div.upm-top',
         h('div.who-top',
           h('b', j.name),
           isAll && j.nodeName ? h('span.chip.srvtag', j.nodeName) : null,
-          h('span.chip' + cls, j.state === 'running' ? `${lbl} · ${p} %` : lbl)),
+          h('span.chip.upm-state' + cls, j.state === 'running' ? `${lbl} · ${p} %` : lbl)),
         j.state === 'ok' && j.result ? h('span.faint', { style: 'font-size:12px' }, j.result) : null),
-      j.state === 'running' ? [
-        h('div.upm-phase.faint', jobPhase(j)),
-        progressBar(p),
+      showBar ? [
+        j.state === 'running' ? h('div.upm-phase.faint', jobPhase(j)) : null,
+        progressBar(p, itemBarCls),
       ] : null,
       showSteps ? h('div.upm-steps', j.steps.slice(-4).map(s => h('div', h('time', timeOnly(s.at)), s.text))) : null,
       j.error ? h('p.error', { style: 'margin-top:6px' }, j.error) : null,
@@ -140,7 +146,6 @@ function syncUpdateModal() {
 
   const headIcon = st.allDone ? (st.errCount ? 'alert' : 'check') : 'sparkles';
   const barCls = st.allDone ? (st.errCount ? 'lg warn' : 'lg ok') : 'lg';
-  const isSingle = st.total === 1;
   const autoClosing = st.allDone && st.errCount === 0;
   const closeBtn = h('button.btn' + (st.allDone ? '.primary' : '.ghost'), {
     type: 'button',
@@ -179,12 +184,37 @@ function syncUpdateModal() {
     const card = h('div.box.glass.upm-box');
     const m = h('div.modal.upmodal', { role: 'dialog', 'aria-modal': 'true', onclick: e => { if (e.target === m) closeUpdateModal(batchStats(getBatchJobs()).allDone); } }, card);
     UP.modalEl = m;
+    UP.modalStructSig = structSig;
     UP.modalKey = e => { if (e.key === 'Escape') closeUpdateModal(batchStats(getBatchJobs()).allDone); };
     document.addEventListener('keydown', UP.modalKey);
     document.body.append(m);
     fill(card, ...boxContent);
   } else {
     const card = UP.modalEl.querySelector('.upm-box');
+    if (card && UP.modalStructSig === structSig) {
+      // Mise à jour en place sans reconstruire le DOM : transitions width fluides et animations intactes.
+      const subEl = card.querySelector('.upm-title p');
+      if (subEl) subEl.textContent = subtitle;
+      if (!isSingle) {
+        const gPct = card.querySelector('.upm-head .upprog-pct');
+        if (gPct) gPct.textContent = `${st.globalPct} %`;
+        const gBar = [...card.children].find(n => n.classList?.contains('pbar'));
+        updateProgressBar(gBar, st.globalPct, barCls);
+      }
+      for (const j of ordered) {
+        const row = [...card.querySelectorAll('.upm-item')].find(n => n.getAttribute?.('data-job-key') === jobKey(j));
+        if (!row) continue;
+        const p = j.state === 'ok' || j.state === 'err' ? 100 : jobPct(j);
+        const [lbl] = STATE_CHIP[j.state] || ['En cours'];
+        const chip = row.querySelector('.upm-state');
+        if (chip) chip.textContent = j.state === 'running' ? `${lbl} · ${p} %` : lbl;
+        const ph = row.querySelector('.upm-phase');
+        if (ph) ph.textContent = jobPhase(j);
+        updateProgressBar(row.querySelector('.pbar'), p, j.state === 'ok' ? 'ok' : j.state === 'err' ? 'warn' : '');
+      }
+      return;
+    }
+    UP.modalStructSig = structSig;
     const listEl = card?.querySelector('.upm-list');
     const prevScroll = listEl ? listEl.scrollTop : 0;
     if (card) fill(card, ...boxContent);

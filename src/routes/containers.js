@@ -166,6 +166,7 @@ module.exports = router => {
         nodes.push({
           id: 'local', name: locName, online: true, readOnly: false,
           host: localHost, lastCheck: localLastCheck, checking: loc.checking,
+          checkProgress: loc.checkProgress || null,
           containersCount: loc.containers.length, runningCount, updatesCount,
         });
         for (const c of loc.containers) {
@@ -200,6 +201,7 @@ module.exports = router => {
             meta: {
               id: a.id, name: a.name, online: true, readOnly: ro,
               host, lastCheck: Number.isFinite(data.lastCheck) ? data.lastCheck : 0, checking: !!data.checking,
+              checkProgress: data.checkProgress && typeof data.checkProgress === 'object' ? data.checkProgress : null,
               containersCount: list.length, runningCount, updatesCount,
             },
             containers: list,
@@ -225,6 +227,25 @@ module.exports = router => {
       const lastChecks = nodes.filter(n => n.online && n.lastCheck).map(n => n.lastCheck);
       const lastCheck = lastChecks.length ? Math.max(...lastChecks) : localLastCheck;
       const checking = nodes.some(n => n.online && n.checking);
+      let checkProgress = null;
+      if (checking) {
+        let done = 0, total = 0, current = '', hasAny = false;
+        for (const n of nodes) {
+          if (!n.online) continue;
+          if (n.checking && n.checkProgress && n.checkProgress.total > 0) {
+            hasAny = true;
+            done += Math.min(n.checkProgress.total, n.checkProgress.done || 0);
+            total += n.checkProgress.total;
+            if (!current && n.checkProgress.current) current = `${n.name} · ${n.checkProgress.current}`;
+          } else if (n.checking) {
+            total += Math.max(1, n.containersCount || 0);
+          } else if (n.containersCount > 0) {
+            done += n.containersCount;
+            total += n.containersCount;
+          }
+        }
+        if (hasAny && total > 0) checkProgress = { done: Math.min(total, done), total, current };
+      }
       const totalCpus = nodes.reduce((s, n) => s + (n.online ? (n.host?.cpus || 0) : 0), 0);
       const totalMem = nodes.reduce((s, n) => s + (n.online ? (n.host?.mem || 0) : 0), 0);
 
@@ -250,6 +271,7 @@ module.exports = router => {
         containers,
         lastCheck,
         checking,
+        checkProgress,
         interrupted: localInterrupted,
         proxy: proxycheck.info(),
         schedule: settings.forDisplay(),
@@ -272,6 +294,7 @@ module.exports = router => {
           containers,
           lastCheck: Number.isFinite(data.lastCheck) ? data.lastCheck : 0,
           checking: !!data.checking,
+          checkProgress: data.checkProgress && typeof data.checkProgress === 'object' ? data.checkProgress : null,
           interrupted: [],
           proxy: null,
           readOnly: ro,

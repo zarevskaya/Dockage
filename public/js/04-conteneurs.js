@@ -65,26 +65,33 @@ function setView(v) {
   updateContainers(true);
 }
 
+let checkNowInFlight = false;
+
 function buildCheckProgressBar(o, isAll = false) {
-  if (!o?.checking) return null;
-  const cp = o.checkProgress;
+  if (!o?.checking && !checkNowInFlight) return null;
+  const cp = o?.checkProgress;
   if (cp && cp.total > 0) {
     const done = Math.min(cp.total, cp.done || 0);
     const pctVal = Math.max(4, Math.round((done / cp.total) * 100));
     const curLabel = cp.current ? ` · ${cp.current}` : '';
-    return h('div.upcheck-bar.glass',
+    const onlineNodes = isAll ? (o.nodes || []).filter(n => n.online) : [];
+    return h('div.upcheck-bar.glass', { 'data-mode': 'granular', 'data-pct': String(pctVal) },
       h('div.upprog-head',
         h('span.upcheck-title', icon('update'), h('b', `Recherche des mises à jour…${curLabel}`)),
         h('span.upprog-pct', `${done}/${cp.total} · ${pctVal} %`)),
-      progressBar(pctVal, 'lg'));
+      progressBar(pctVal, 'lg'),
+      onlineNodes.length > 1 ? h('div.upcheck-nodes', onlineNodes.map(n =>
+        h('span.chip' + (n.checking ? '.update' : '.ok'),
+          n.checking ? icon('update') : icon('check'),
+          n.name))) : null);
   }
   if (isAll) {
-    const onlineNodes = (o.nodes || []).filter(n => n.online);
+    const onlineNodes = (o?.nodes || []).filter(n => n.online);
     const activeChecking = onlineNodes.filter(n => n.checking);
     const doneNodes = onlineNodes.filter(n => !n.checking);
     const hasGranular = activeChecking.length > 0 && doneNodes.length > 0 && onlineNodes.length > 1;
     const pctVal = hasGranular ? Math.round((doneNodes.length / onlineNodes.length) * 100) : 32;
-    return h('div.upcheck-bar.glass',
+    return h('div.upcheck-bar.glass', { 'data-mode': hasGranular ? 'granular' : 'indet', 'data-pct': String(pctVal) },
       h('div.upprog-head',
         h('span.upcheck-title', icon('update'), h('b', activeChecking.length ? `Recherche en cours sur ${plural(activeChecking.length, 'serveur', 'serveurs')}…` : 'Recherche des mises à jour en cours sur les serveurs…')),
         hasGranular ? h('span.upprog-pct', `${doneNodes.length}/${onlineNodes.length} · ${pctVal} %`) : h('span.faint', { style: 'font-size:12px' }, 'Interrogation des registres…')),
@@ -94,7 +101,7 @@ function buildCheckProgressBar(o, isAll = false) {
           n.checking ? icon('update') : icon('check'),
           n.name))) : null);
   }
-  return h('div.upcheck-bar.glass',
+  return h('div.upcheck-bar.glass', { 'data-mode': 'indet', 'data-pct': '32' },
     h('div.upprog-head',
       h('span.upcheck-title', icon('update'), h('b', 'Recherche des mises à jour en cours…')),
       h('span.faint', { style: 'font-size:12px' }, 'Interrogation des registres…')),
@@ -104,20 +111,38 @@ function buildCheckProgressBar(o, isAll = false) {
 function paintCheckBar() {
   const box = $('#checkbar'); if (!box) return;
   const bar = buildCheckProgressBar(S.overview, S.node === 'all');
-  if (bar) fill(box, bar);
-  else clear(box);
+  if (!bar) { clear(box); return; }
+  const cur = box.querySelector?.('.upcheck-bar');
+  const curNodes = cur?.querySelector?.('.upcheck-nodes');
+  const nextNodes = bar.querySelector?.('.upcheck-nodes');
+  if (cur && cur.getAttribute?.('data-mode') === bar.getAttribute?.('data-mode') && !!curNodes === !!nextNodes) {
+    const curTitle = cur.querySelector?.('.upcheck-title b');
+    const nextTitle = bar.querySelector?.('.upcheck-title b');
+    if (curTitle && nextTitle) curTitle.textContent = nextTitle.textContent;
+    const curPct = cur.querySelector?.('.upprog-pct');
+    const nextPct = bar.querySelector?.('.upprog-pct');
+    if (curPct && nextPct) curPct.textContent = nextPct.textContent;
+    const pctVal = Number(bar.getAttribute?.('data-pct')) || 0;
+    const isIndet = bar.getAttribute?.('data-mode') === 'indet';
+    updateProgressBar(cur.querySelector?.('.pbar'), pctVal, isIndet ? 'lg indeterminate' : 'lg');
+    if (curNodes && nextNodes) fill(curNodes, ...nextNodes.children);
+    return;
+  }
+  fill(box, bar);
 }
 
 async function checkNow(btn) {
   await busy(btn, async () => {
+    checkNowInFlight = true;
     if (S.overview) {
       S.overview.checking = true;
       paintCheckBar();
       if (S.page === 'mises-a-jour' && typeof updateUpdates === 'function') updateUpdates();
     }
-    const poll = setInterval(() => { if (!document.hidden) refreshOverview(true); }, 2500);
+    const poll = setInterval(() => { if (!document.hidden) refreshOverview(true); }, 1200);
     try {
       const r = await api('POST', '/api/updates/check', {});
+      checkNowInFlight = false;
       await refreshOverview();
       if (S.agents.length) refreshAgents(true);
       const n = updatesCount();
@@ -126,6 +151,7 @@ async function checkNow(btn) {
       }
       toast(n ? `${plural(n, 'mise à jour disponible', 'mises à jour disponibles')}` : 'Tout est à jour', n ? 'info' : 'ok');
     } catch (e) {
+      checkNowInFlight = false;
       if (S.overview) {
         S.overview.checking = false;
         S.overview.checkProgress = null;
@@ -134,6 +160,7 @@ async function checkNow(btn) {
       }
       toast(e.message, 'err');
     } finally {
+      checkNowInFlight = false;
       clearInterval(poll);
       paintCheckBar();
     }

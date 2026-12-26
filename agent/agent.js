@@ -248,6 +248,7 @@ function createAgentRuntime(opts = {}) {
       }).sort((a, b) => a.name.localeCompare(b.name)),
       lastCheck,
       checking: checkRunner.isRunning(),
+      checkProgress: checkRunner.progress(),
       interrupted: interrupted.list(list),
       cve: cveScanner.status(),
       proxy: null,

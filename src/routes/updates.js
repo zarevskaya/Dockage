@@ -236,6 +236,7 @@ module.exports = router => {
   // Exige le mot de passe (+ code 2FA si activée), vérifie l'étiquette org.opencontainers.image.title="dockage",
   // puis déclenche le remplacement avec rollback automatique en cas d'échec.
   let selfUpdateInFlight = false;
+  let selfUpdateProgress = { active: false, pct: 0, phase: '' };
   router.post('/api/self-update', async ctx => {
     const { req, send, body } = ctx;
     if (selfUpdateInFlight) return send(409, { error: 'Une auto-mise à jour de Dockage est déjà en cours' });
@@ -255,6 +256,7 @@ module.exports = router => {
     succeeded();
 
     selfUpdateInFlight = true;
+    selfUpdateProgress = { active: true, pct: 5, phase: 'Inspection du conteneur…' };
     try {
       const listNow = await docker.containers();
       if (listNow.some(c => c.Labels?.['dockage.self.updater'] && c.State === 'running')) {
@@ -271,7 +273,12 @@ module.exports = router => {
         return send(400, { error: `L’image « ${ref} » est locale (sans registre). Utilisez docker compose build --pull.` });
       }
 
-      await docker.pull(ref);
+      selfUpdateProgress = { active: true, pct: 8, phase: `Téléchargement de ${ref}…` };
+      const trackSelfPull = core.pullTracker((pct, phase) => {
+        selfUpdateProgress = { active: true, pct, phase };
+      });
+      await docker.pull(ref, trackSelfPull);
+      selfUpdateProgress = { active: true, pct: 70, phase: 'Vérification de l’image…' };
       const pulled = await docker.inspectImage(ref);
       if (String(pulled.Config?.Labels?.['org.opencontainers.image.title'] || '').toLowerCase() !== 'dockage') {
         return send(400, { error: 'Image téléchargée refusée : étiquette org.opencontainers.image.title="dockage" absente' });
@@ -330,6 +337,7 @@ module.exports = router => {
         ...(sessSnap ? { session: sessSnap } : {}),
       };
       save();
+      selfUpdateProgress = { active: true, pct: 78, phase: 'Lancement de la mise à jour…' };
       await docker.start(created.Id);
       audit(req, 'auto-mise à jour de Dockage lancée', `${meInfo.Image.slice(7, 19)} → ${pulled.Id.slice(7, 19)}`, 'ok');
       send(200, { updating: true, from: meInfo.Image, to: pulled.Id, helperId: created.Id, bootId: core.BOOT_ID });
@@ -339,6 +347,7 @@ module.exports = router => {
       send(502, { error: e.message });
     } finally {
       selfUpdateInFlight = false;
+      selfUpdateProgress = { active: false, pct: 0, phase: '' };
     }
   });
 
@@ -346,6 +355,12 @@ module.exports = router => {
   // (et d'afficher la cause exacte) au lieu de croire à tort que Dockage a redémarré à jour.
   const reportedFailedHelpers = new Set();
   router.get('/api/self-update/status', async ({ req, q, send }) => {
+    if (q.get('pull') === '1') {
+      if (selfUpdateInFlight && selfUpdateProgress.active) {
+        return send(200, { state: 'pulling', pct: selfUpdateProgress.pct, phase: selfUpdateProgress.phase, bootId: core.BOOT_ID });
+      }
+      return send(200, { state: 'idle', pct: 0, phase: '', bootId: core.BOOT_ID });
+    }
     const helperId = String(q.get('helper') || '').trim();
     if (!core.ID_RE.test(helperId)) return send(400, { error: 'Identifiant de helper invalide' });
     try {

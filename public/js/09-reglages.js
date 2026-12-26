@@ -617,9 +617,7 @@ async function paintCveSettings(st) {
   const paintStatus = cur => {
     const sum = cur.summary || {};
     if (cur.running) {
-      const tot = Math.max(1, cur.batchTotal || ((cur.batchDone || 0) + (cur.queued || 0) + 1));
-      const done = Math.min(tot, cur.batchDone || 0);
-      const pctVal = Math.max(5, Math.min(99, Math.round(((done + 0.35) / tot) * 100)));
+      const { done, tot, pctVal } = cvePctMonotonic(cur);
       fill(statusBox, h('div.job-prog', { style: 'margin-top:12px' },
         h('div.upprog-head',
           h('span.faint', `Analyse en cours (${done}/${tot}) : ${cur.current?.imageRef || 'image'}…`),
@@ -631,6 +629,7 @@ async function paintCveSettings(st) {
         try { paintStatus(await api('GET', '/api/cve')); } catch {}
       }, 2500);
     } else {
+      cvePctMonotonic(null);
       if (scanBtn) { scanBtn.disabled = false; fill(scanBtn, icon('shield'), 'Analyser toutes les images maintenant'); }
       if (cur.lastRun) {
         fill(statusBox, h('p.faint', { style: 'font-size:12.5px;margin-top:10px' },
@@ -686,7 +685,16 @@ function openSelfUpdateModal() {
     statusEl.textContent = msg;
     statusEl.hidden = false;
     progWrap.hidden = false;
-    fill(progWrap, h('div.upprog-head', h('span.faint', msg), h('span.upprog-pct', `${pctVal} %`)), progressBar(pctVal));
+    const existingBar = progWrap.querySelector?.('.pbar');
+    if (existingBar) {
+      const lbl = progWrap.querySelector?.('.upprog-head .faint');
+      const pctEl = progWrap.querySelector?.('.upprog-pct');
+      if (lbl) lbl.textContent = msg;
+      if (pctEl) pctEl.textContent = `${pctVal} %`;
+      updateProgressBar(existingBar, pctVal, pctVal >= 100 ? 'ok' : '');
+      return;
+    }
+    fill(progWrap, h('div.upprog-head', h('span.faint', msg), h('span.upprog-pct', `${pctVal} %`)), progressBar(pctVal, pctVal >= 100 ? 'ok' : ''));
   };
 
   const waitReload = ({ helperId, bootId } = {}) => {
@@ -714,7 +722,7 @@ function openSelfUpdateModal() {
     };
     const tick = async () => {
       tries++;
-      const pctVal = Math.min(95, 60 + tries * 3);
+      const pctVal = Math.min(96, 80 + tries * 2);
       setStep(pctVal, 'Redémarrage de Dockage… attente du contrôle de santé (/healthz)');
       try {
         const r = await fetchWithTimeout('/healthz', { cache: 'no-store' });
@@ -763,14 +771,24 @@ function openSelfUpdateModal() {
     errEl.hidden = true;
     updating = true;
     cancelBtn.disabled = true;
-    setStep(20, 'Téléchargement de la nouvelle image depuis le registre…');
+    setStep(8, 'Téléchargement de la nouvelle image depuis le registre…');
+    let pullPoll = null;
     await busy(submitBtn, async () => {
+      pullPoll = setInterval(async () => {
+        try {
+          const st = await api('GET', '/api/self-update/status?pull=1&passive=1');
+          if (st?.state === 'pulling' && Number.isFinite(st.pct)) {
+            setStep(st.pct, st.phase || 'Téléchargement de la nouvelle image…');
+          }
+        } catch {}
+      }, 800);
       try {
         const body = {
           password: pwIn.value,
           ...(codeField.hidden ? {} : { code: String(codeIn.value || '').trim() }),
         };
         const r = await api('POST', '/api/self-update', body);
+        clearInterval(pullPoll); pullPoll = null;
         if (r.upToDate) {
           updating = false;
           cancelBtn.disabled = false;
@@ -786,7 +804,7 @@ function openSelfUpdateModal() {
         pollActive = false;
         for (const s of S.timers) { if (typeof s === 'function') s(); else clearInterval(s); }
         S.timers = [];
-        setStep(55, 'Image prête : remplacement du conteneur par le helper éphémère…');
+        setStep(78, 'Image prête : remplacement du conteneur par le helper éphémère…');
         waitReload({ helperId: r.helperId, bootId: r.bootId });
       } catch (er) {
         updating = false;
@@ -795,6 +813,8 @@ function openSelfUpdateModal() {
         statusEl.hidden = true;
         errEl.textContent = er.message;
         errEl.hidden = false;
+      } finally {
+        if (pullPoll) { clearInterval(pullPoll); pullPoll = null; }
       }
     });
     // busy() réactive le bouton dans son finally : on le verrouille tant que le redémarrage est en cours.
