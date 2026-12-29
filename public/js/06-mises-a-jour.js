@@ -386,7 +386,28 @@ function updateUpdates() {
       actionEl);
   };
 
-  const agentsSection = agentItems.length ? [
+  const selfUpdate = o.containers.find(c => c.self && (c.nodeId || S.node || 'local') === 'local' && c.check?.state === 'update') || null;
+  const selfRow = selfUpdate ? h('div.uprow',
+    h('span.upsel-none'),
+    h('span.dot.running'),
+    h('div.who',
+      h('div.who-top', h('b', selfUpdate.name), h('span.chip.srvtag', 'Dockage'), cveChip(selfUpdate)),
+      h('span.mono', selfUpdate.image)),
+    h('span.chip.update', icon('up'), 'Nouvelle version'),
+    h('button.btn.sm.primary', { type: 'button', onclick: () => openSelfUpdateModal({ includeAgents: false }) }, icon('sparkles'), 'Mettre à jour Dockage')) : null;
+
+  const combinedSystem = !!(selfUpdate && agentItems.length);
+  const systemSection = combinedSystem ? [
+    h('div.row', { style: 'align-items:center;justify-content:space-between;gap:10px;margin:22px 0 10px' },
+      h('div.section-title', { style: 'margin:0' }, 'Dockage et agents'),
+      canBatchAgents.length ? h('button.btn.sm.primary', {
+        type: 'button',
+        onclick: () => openSelfUpdateModal({ includeAgents: true }),
+      }, icon('sparkles'), `Mettre à jour Dockage + ${plural(canBatchAgents.length, '1 agent', `${canBatchAgents.length} agents`)}`) : null),
+    h('div.glass#upself', { style: 'border-radius:var(--r2);margin-bottom:20px' }, selfRow, ...agentItems.map(agentRow)),
+  ] : null;
+
+  const agentsSection = !combinedSystem && agentItems.length ? [
     h('div.row', { style: 'align-items:center;justify-content:space-between;gap:10px;margin:22px 0 10px' },
       h('div.section-title', { style: 'margin:0' }, 'Agents Dockage'),
       canBatchAgents.length > 1 ? h('button.btn.sm.primary', {
@@ -396,18 +417,9 @@ function updateUpdates() {
     h('div.glass#upagents', { style: 'border-radius:var(--r2);margin-bottom:20px' }, agentItems.map(agentRow)),
   ] : null;
 
-  const selfUpdate = o.containers.find(c => c.self && (c.nodeId || S.node || 'local') === 'local' && c.check?.state === 'update') || null;
-  const selfSection = selfUpdate ? [
+  const selfSection = !combinedSystem && selfUpdate ? [
     h('div.section-title', 'Dockage'),
-    h('div.glass#upself', { style: 'border-radius:var(--r2);margin-bottom:20px' },
-      h('div.uprow',
-        h('span.upsel-none'),
-        h('span.dot.running'),
-        h('div.who',
-          h('div.who-top', h('b', selfUpdate.name), h('span.chip.srvtag', 'Dockage'), cveChip(selfUpdate)),
-          h('span.mono', selfUpdate.image)),
-        h('span.chip.update', icon('up'), 'Nouvelle version'),
-        h('button.btn.sm.primary', { type: 'button', onclick: () => openSelfUpdateModal() }, icon('sparkles'), 'Mettre à jour Dockage'))),
+    h('div.glass#upself', { style: 'border-radius:var(--r2);margin-bottom:20px' }, selfRow),
   ] : null;
 
   const serversWithTodo = isAll ? new Set(todo.map(c => c.nodeId || 'local')).size : 0;
@@ -416,6 +428,11 @@ function updateUpdates() {
         h('h3', `${plural(todo.length, 'mise à jour disponible', 'mises à jour disponibles')}${isAll && serversWithTodo > 1 ? ` sur ${serversWithTodo} serveurs` : ''}`),
         h('p', 'Toutes sont cochées : décochez celles à garder pour plus tard. Chaque mise à jour télécharge la nouvelle image puis recrée le conteneur avec ses réglages et ses données.')),
         waiting.length ? h('div.row', { style: 'flex-wrap:wrap;justify-content:flex-end' }, toggleAll, allBtn) : null)
+    : selfUpdate && canBatchAgents.length
+      ? h('div.banner.glass', h('div.glow', icon('sparkles')), h('div', { style: 'flex:1' },
+          h('h3', `Mise à jour de Dockage + ${plural(canBatchAgents.length, '1 agent', `${canBatchAgents.length} agents`)} disponible`),
+          h('p', 'Une nouvelle version de Dockage et de ses agents est disponible. Mettez à jour l’ensemble en 1 clic : Dockage redémarre d’abord, puis les agents suivent automatiquement.')),
+          h('button.btn.primary', { type: 'button', onclick: () => openSelfUpdateModal({ includeAgents: true }) }, icon('sparkles'), 'Mettre à jour Dockage + agents'))
     : selfUpdate
       ? h('div.banner.glass', h('div.glow', icon('sparkles')), h('div', { style: 'flex:1' },
           h('h3', 'Mise à jour de Dockage disponible'),
@@ -498,6 +515,7 @@ function updateUpdates() {
   // Opérations récentes : historique terminé uniquement (les opérations actives sont dans la fenêtre de suivi, sans doublon).
   const pastJobs = S.jobs.filter(j => j.state !== 'running' && j.state !== 'queued');
   fill(box, offlineNote, miniProgress, checkProgress, banner,
+    systemSection,
     selfSection,
     agentsSection,
     h('div.section-title', isAll ? 'Conteneurs (tous les serveurs)' : 'Conteneurs'),

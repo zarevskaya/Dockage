@@ -39,6 +39,9 @@ const live = new Map();
 const autoCheckInFlight = new Set();
 // Mises à jour d'agents en cours : agentId -> { state, progress, phase, targetImageId, error, at, end, reconnectTimer }
 const selfUpdates = new Map();
+// Mises à jour d'agents en attente après un redémarrage de Dockage (enchaînement MAJ Dockage + agents) : agentId -> { at, expiresAt }
+const pendingAgentUpdates = new Map();
+let pendingAgentCleanupTimer = null;
 let localImgCache = { at: 0, value: null };
 
 async function localAgentImage({ fresh = false } = {}) {
@@ -137,6 +140,11 @@ function publicAgent(a) {
     su.state === 'running' || su.state === 'reconnecting'
     || (su.state === 'err' && suAge < 60000)
   ));
+  const pend = !suVisible ? pendingAgentUpdates.get(a.id) : null;
+  const pendVisible = !!(pend && Date.now() <= pend.expiresAt);
+  const selfUpdateJob = suVisible
+    ? publicSelfUpdate(su)
+    : (pendVisible ? { state: 'running', progress: 2, phase: 'En attente de reconnexion de l’agent…', error: null, at: pend.at, end: null } : null);
   return {
     id: a.id,
     name: a.name,
@@ -148,7 +156,7 @@ function publicAgent(a) {
     selfUpdateAvailable: !!conn?.selfUpdateAvailable,
     caps: Array.isArray(conn?.caps) ? conn.caps : [],
     imageId: conn?.imageId || a.imageId || '',
-    selfUpdateJob: suVisible ? publicSelfUpdate(su) : null,
+    selfUpdateJob,
     fingerprint: a.fingerprint || '',
     hostname: conn?.host?.name || a.hostname || '',
     dockerVersion: conn?.host?.version || a.dockerVersion || '',
@@ -470,6 +478,9 @@ function handleUpgrade(req, socket, head) {
         agentId = id;
         conn = attachAuthenticated(agentId, ws, ip, { readOnly: !!msg.readOnly, allowSelfUpdate: !!msg.allowSelfUpdate, caps: msg.caps, imageId: msg.imageId, version: msg.version, host: msg.host });
         ws.sendJson({ type: 'authed', agentId: id, name: a.name });
+        if (pendingAgentUpdates.has(id)) {
+          setTimeout(() => { void consumePendingUpdate(id); }, 150).unref?.();
+        }
         return;
       }
 
@@ -737,7 +748,7 @@ function syncOverview(agentId, data) {
   };
 }
 
-async function startSelfUpdate(agentId) {
+async function startSelfUpdate(agentId, { forcePull = false } = {}) {
   const a = getAgent(agentId);
   if (!a) throw Object.assign(new Error('Serveur distant introuvable'), { status: 404 });
   const conn = live.get(agentId);
@@ -752,7 +763,7 @@ async function startSelfUpdate(agentId) {
   }
   const localImg = await localAgentImage({ fresh: true });
   const canPushLocal = !!(localImg && (!conn.imageId || conn.imageId !== localImg.id));
-  if (!canPushLocal && !conn.selfUpdateAvailable) {
+  if (!canPushLocal && !conn.selfUpdateAvailable && !forcePull) {
     if (localImg && conn.imageId === localImg.id) {
       throw Object.assign(new Error(`L’agent « ${a.name} » utilise déjà la dernière image dockage-agent:latest.`), { status: 409 });
     }
@@ -773,6 +784,54 @@ async function startSelfUpdate(agentId) {
   if (canPushLocal) void runSelfUpdatePush(agentId, a.name, localImg, job);
   else void runSelfUpdatePull(agentId, a.name, job);
   return publicSelfUpdate(job);
+}
+
+async function consumePendingUpdate(agentId) {
+  const entry = pendingAgentUpdates.get(agentId);
+  if (!entry) return false;
+  pendingAgentUpdates.delete(agentId);
+  if (Date.now() > entry.expiresAt) return false;
+  const a = getAgent(agentId);
+  const name = a?.name || agentId;
+  try {
+    await startSelfUpdate(agentId, { forcePull: true });
+    record('mise à jour de l’agent lancée (suite à MAJ Dockage)', name, '', 'ok');
+    return true;
+  } catch (e) {
+    record('mise à jour agent ignorée (suite à MAJ Dockage)', `${name} : ${e.message || 'impossible'}`, '', 'err');
+    return false;
+  }
+}
+
+function schedulePostRebootUpdates(agentIds, { ttlMs = 5 * 60 * 1000 } = {}) {
+  const now = Date.now();
+  const expiresAt = now + ttlMs;
+  const scheduled = [];
+  for (const raw of (Array.isArray(agentIds) ? agentIds : []).slice(0, MAX_AGENTS)) {
+    const id = String(raw || '');
+    if (!AGENT_ID_RE.test(id) || !getAgent(id) || pendingAgentUpdates.has(id)) continue;
+    pendingAgentUpdates.set(id, { at: now, expiresAt });
+    scheduled.push(id);
+  }
+  if (!scheduled.length) return [];
+  if (pendingAgentCleanupTimer) clearTimeout(pendingAgentCleanupTimer);
+  pendingAgentCleanupTimer = setTimeout(() => {
+    const t = Date.now();
+    for (const [id, entry] of pendingAgentUpdates) {
+      if (t >= entry.expiresAt) pendingAgentUpdates.delete(id);
+    }
+    pendingAgentCleanupTimer = null;
+  }, ttlMs + 1000);
+  pendingAgentCleanupTimer.unref?.();
+
+  // Déclenche immédiatement pour les agents déjà reconnectés avant l'appel.
+  for (const id of scheduled) {
+    const conn = live.get(id);
+    if (conn && !conn.ws.closed) {
+      setTimeout(() => { void consumePendingUpdate(id); }, 150).unref?.();
+    }
+  }
+  return scheduled;
 }
 
 async function runSelfUpdatePull(agentId, name, job) {
@@ -887,6 +946,8 @@ async function runSelfUpdatePush(agentId, name, localImg, job) {
 }
 
 function closeAll() {
+  if (pendingAgentCleanupTimer) { clearTimeout(pendingAgentCleanupTimer); pendingAgentCleanupTimer = null; }
+  pendingAgentUpdates.clear();
   for (const job of selfUpdates.values()) if (job.reconnectTimer) clearTimeout(job.reconnectTimer);
   const entries = [...live.entries()];
   for (const [id, conn] of entries) {
@@ -912,6 +973,7 @@ module.exports = {
   openExecStream,
   localAgentImage,
   startSelfUpdate,
+  schedulePostRebootUpdates,
   closeAll,
   AGENT_ID_RE,
   AGENT_NAME_RE,

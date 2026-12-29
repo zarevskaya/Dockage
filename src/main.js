@@ -170,10 +170,14 @@ server.listen(PORT, async () => {
     if (db.pendingSelfUpdate && typeof db.pendingSelfUpdate === 'object') {
       const me = require('./core').findSelfContainer(list, ['dockage.self']);
       const target = db.pendingSelfUpdate;
+      const fresh = Date.now() - (Number(target.at) || 0) <= 5 * 60 * 1000;
       if (me && me.ImageID === target.to) {
         require('./checks').markUpdated(target.name || (me.Names?.[0] || '').replace(/^\//, ''));
+        if (fresh && Array.isArray(target.agentIds) && target.agentIds.length) {
+          agents.schedulePostRebootUpdates(target.agentIds);
+        }
       }
-      if (target.session && Date.now() - (Number(target.at) || 0) <= 5 * 60 * 1000) {
+      if (target.session && fresh) {
         sessions.restore(target.session);
       }
       delete db.pendingSelfUpdate;

@@ -255,6 +255,19 @@ module.exports = router => {
     }
     succeeded();
 
+    // Liste optionnelle d'agents à mettre à jour automatiquement juste après le redémarrage de Dockage.
+    const validAgentIds = [];
+    if (Array.isArray(body.agentIds)) {
+      const seen = new Set();
+      for (const raw of body.agentIds.slice(0, 64)) {
+        const id = String(raw || '');
+        if (agents.AGENT_ID_RE.test(id) && !seen.has(id) && agents.getAgent(id)) {
+          seen.add(id);
+          validAgentIds.push(id);
+        }
+      }
+    }
+
     selfUpdateInFlight = true;
     selfUpdateProgress = { active: true, pct: 5, phase: 'Inspection du conteneur…' };
     try {
@@ -285,7 +298,14 @@ module.exports = router => {
       }
       if (pulled.Id === meInfo.Image) {
         checks.markUpdated(core.nameOf(me));
-        return send(200, { upToDate: true, imageId: pulled.Id });
+        let agentsStarted = 0;
+        for (const id of validAgentIds) {
+          try { await agents.startSelfUpdate(id, { forcePull: true }); agentsStarted++; } catch {}
+        }
+        if (agentsStarted) {
+          audit(req, 'mise à jour groupée d’agents lancée', `${agentsStarted} agent${agentsStarted > 1 ? 's' : ''} (Dockage déjà à jour)`, 'ok');
+        }
+        return send(200, { upToDate: true, imageId: pulled.Id, agentsStarted });
       }
 
       // Nettoie les anciens helpers terminés avant d'en créer un nouveau.
@@ -335,12 +355,18 @@ module.exports = router => {
         to: pulled.Id,
         at: Date.now(),
         ...(sessSnap ? { session: sessSnap } : {}),
+        ...(validAgentIds.length ? { agentIds: validAgentIds } : {}),
       };
       save();
       selfUpdateProgress = { active: true, pct: 78, phase: 'Lancement de la mise à jour…' };
       await docker.start(created.Id);
-      audit(req, 'auto-mise à jour de Dockage lancée', `${meInfo.Image.slice(7, 19)} → ${pulled.Id.slice(7, 19)}`, 'ok');
-      send(200, { updating: true, from: meInfo.Image, to: pulled.Id, helperId: created.Id, bootId: core.BOOT_ID });
+      audit(
+        req,
+        'auto-mise à jour de Dockage lancée',
+        `${meInfo.Image.slice(7, 19)} → ${pulled.Id.slice(7, 19)}${validAgentIds.length ? ` (+ ${validAgentIds.length} agent${validAgentIds.length > 1 ? 's' : ''})` : ''}`,
+        'ok',
+      );
+      send(200, { updating: true, from: meInfo.Image, to: pulled.Id, helperId: created.Id, bootId: core.BOOT_ID, agentCount: validAgentIds.length });
     } catch (e) {
       if (db.pendingSelfUpdate) { delete db.pendingSelfUpdate; save(); }
       audit(req, 'auto-mise à jour de Dockage échouée', e.message, 'err');

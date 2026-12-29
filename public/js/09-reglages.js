@@ -668,8 +668,21 @@ async function paintCveSettings(st) {
     statusBox);
 }
 
+function getEligibleOutdatedAgents() {
+  const localImg = S.serversSummary?.localAgentImage || S.localAgentImage || null;
+  return (S.agents || []).filter(a => {
+    const su = a.selfUpdateJob || null;
+    const suActive = !!(su && (su.state === 'running' || su.state === 'reconnecting'));
+    const outdated = !!(localImg && a.imageId && a.imageId !== localImg.id) || !!a.selfUpdateAvailable;
+    return outdated && a.online && !a.readOnly && a.allowSelfUpdate && !suActive;
+  });
+}
+
 /* Âge de l'image de Dockage et auto-mise à jour en 1 clic via un conteneur helper éphémère. */
-function openSelfUpdateModal() {
+function openSelfUpdateModal(rawOpts) {
+  const opts = rawOpts && typeof rawOpts === 'object' && !('target' in rawOpts) ? rawOpts : {};
+  const chainable = getEligibleOutdatedAgents();
+  const defaultChain = chainable.length > 0 && opts.includeAgents !== false;
   let updating = false;
   const close = () => { if (updating) return; box.remove(); document.removeEventListener('keydown', key); };
   const key = e => { if (e.key === 'Escape') close(); };
@@ -678,6 +691,27 @@ function openSelfUpdateModal() {
   const codeIn = h('input.input', { type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', placeholder: 'Code 2FA (ou code de secours)' });
   const codeField = h('div.srvfield', h('label', 'Code de double authentification'), codeIn);
   codeField.hidden = true;
+  const chainChk = chainable.length ? h('input', { type: 'checkbox', checked: defaultChain }) : null;
+  const titleText = () => (chainChk?.checked
+    ? `Mettre à jour Dockage + ${plural(chainable.length, '1 agent', `${chainable.length} agents`)} ?`
+    : 'Mettre à jour Dockage maintenant ?');
+  const descText = () => (chainChk?.checked
+    ? 'Dockage télécharge la dernière image puis redémarre (retour en arrière automatique en cas d’échec). Dès son retour, les agents sélectionnés seront mis à jour automatiquement.'
+    : 'Dockage télécharge la dernière image depuis le registre, puis lance un conteneur éphémère qui le remplace en toute sécurité (retour en arrière automatique en cas d’échec).');
+  const titleEl = h('h3', icon('sparkles'), titleText());
+  const descEl = h('p.muted', { style: 'font-size:13px;margin:6px 0 14px' }, descText());
+  if (chainChk) {
+    chainChk.addEventListener('change', () => {
+      fill(titleEl, icon('sparkles'), titleText());
+      descEl.textContent = descText();
+    });
+  }
+  const chainField = chainChk ? h('div.srvfield', { style: 'margin-top:4px' },
+    h('label', { style: 'display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-weight:500' },
+      chainChk,
+      h('span',
+        `Enchaîner avec la mise à jour ${chainable.length > 1 ? `des ${chainable.length} agents éligibles` : 'de l’agent éligible'} après le redémarrage`,
+        h('span.faint', { style: 'display:block;font-size:12px;font-weight:400;margin-top:2px' }, chainable.map(a => a.name).join(', '))))) : null;
   const progWrap = h('div.job-prog', { hidden: true });
   const statusEl = h('p.muted', { hidden: true, style: 'font-size:13px;margin:0' });
   const cancelBtn = h('button.btn.ghost', { type: 'button', onclick: close }, 'Annuler');
@@ -699,13 +733,14 @@ function openSelfUpdateModal() {
     fill(progWrap, h('div.upprog-head', h('span.faint', msg), h('span.upprog-pct', `${pctVal} %`)), progressBar(pctVal, pctVal >= 100 ? 'ok' : ''));
   };
 
-  const waitReload = ({ helperId, bootId } = {}) => {
+  const waitReload = ({ helperId, bootId, agentCount = 0 } = {}) => {
     let tries = 0;
     const failModal = msg => {
       updating = false;
       cancelBtn.disabled = false;
       pwIn.disabled = false;
       codeIn.disabled = false;
+      if (chainChk) chainChk.disabled = false;
       submitBtn.disabled = false;
       submitBtn.textContent = 'Télécharger et mettre à jour';
       progWrap.hidden = true;
@@ -719,7 +754,7 @@ function openSelfUpdateModal() {
       return fetch(url, { ...opts, signal: ac.signal }).finally(() => clearTimeout(timer));
     };
     const finishReload = () => {
-      setStep(100, 'Dockage est à jour ! Rechargement…');
+      setStep(100, agentCount > 0 ? 'Dockage est à jour ! Rechargement et lancement des agents…' : 'Dockage est à jour ! Rechargement…');
       setTimeout(() => location.reload(), 400);
     };
     const tick = async () => {
@@ -785,9 +820,11 @@ function openSelfUpdateModal() {
         } catch {}
       }, 800);
       try {
+        const chainedIds = chainChk?.checked ? chainable.map(a => a.id) : [];
         const body = {
           password: pwIn.value,
           ...(codeField.hidden ? {} : { code: String(codeIn.value || '').trim() }),
+          ...(chainedIds.length ? { agentIds: chainedIds } : {}),
         };
         const r = await api('POST', '/api/self-update', body);
         clearInterval(pullPoll); pullPoll = null;
@@ -795,22 +832,29 @@ function openSelfUpdateModal() {
           updating = false;
           cancelBtn.disabled = false;
           close();
-          toast('Dockage est déjà sur la dernière version disponible.', 'ok');
+          if (r.agentsStarted > 0) {
+            toast(`Dockage est déjà à jour ; mise à jour de ${plural(r.agentsStarted, '1 agent', `${r.agentsStarted} agents`)} lancée.`, 'ok');
+            if (typeof refreshAgents === 'function') refreshAgents();
+          } else {
+            toast('Dockage est déjà sur la dernière version disponible.', 'ok');
+          }
           refreshOverview(true);
           paintSelf();
           return;
         }
         pwIn.disabled = true;
         codeIn.disabled = true;
+        if (chainChk) chainChk.disabled = true;
         // Coupe le polling en arrière-plan pendant le redémarrage pour éviter les 401 parasites avant location.reload().
         pollActive = false;
         for (const s of S.timers) { if (typeof s === 'function') s(); else clearInterval(s); }
         S.timers = [];
         setStep(78, 'Image prête : remplacement du conteneur par le helper éphémère…');
-        waitReload({ helperId: r.helperId, bootId: r.bootId });
+        waitReload({ helperId: r.helperId, bootId: r.bootId, agentCount: r.agentCount || 0 });
       } catch (er) {
         updating = false;
         cancelBtn.disabled = false;
+        if (chainChk) chainChk.disabled = false;
         progWrap.hidden = true;
         statusEl.hidden = true;
         errEl.textContent = er.message;
@@ -827,10 +871,11 @@ function openSelfUpdateModal() {
   };
 
   const form = h('form', { onsubmit: submit },
-    h('h3', icon('sparkles'), 'Mettre à jour Dockage maintenant ?'),
-    h('p.muted', { style: 'font-size:13px;margin:6px 0 14px' }, 'Dockage télécharge la dernière image depuis le registre, puis lance un conteneur éphémère qui le remplace en toute sécurité (retour en arrière automatique en cas d’échec).'),
+    titleEl,
+    descEl,
     h('div.srvfield', h('label', 'Mot de passe de Dockage'), pwIn),
     codeField,
+    chainField,
     progWrap,
     errEl,
     h('div.acts', cancelBtn, submitBtn));
