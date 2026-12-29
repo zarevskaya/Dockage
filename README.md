@@ -26,14 +26,14 @@ Compatible Docker Compose, OpenMediaVault, Cosmos, <code>docker run</code> et mu
 
 ## Ce que Dockage permet de faire
 
-- **Conteneurs & surveillance en direct** — Tous vos conteneurs regroupés par projet Compose : état, ports, réseaux, consommation CPU et mémoire en temps réel. Démarrez, arrêtez, redémarrez, mettez en pause, éditez (variables, limites CPU/RAM, redémarrage), recréez ou supprimez un conteneur, consultez ou téléchargez les journaux (`.log`), explorez l’**Inspect JSON** ou ouvrez une **console interactive (`xterm.js`)** sécurisée.
-- **Stacks Compose, modèles, `docker run` & GitOps** — Découverte automatique de vos stacks (`STACKS_DIRS` + labels Docker) avec statuts `Running` / `Partial` / `Stopped` / `Orphaned`. Modifiez vos fichiers YAML et `.env` dans l’éditeur **CodeMirror** (audit guidé des secrets, validation et sauvegarde atomique), convertissez une commande `docker run` en Compose, importez ou synchronisez automatiquement depuis Git HTTPS, et déclenchez vos déploiements par **webhooks entrants** (`X-Dockage-Token`), **en local comme sur vos agents distants**.
-- **Agents distants (multi-serveurs)** — Pilotez plusieurs machines depuis une seule interface (conteneurs, stacks, audit de secrets, réseaux, volumes, images et mises à jour nocturnes). L’agent établit une connexion sortante chiffrée (`wss://`) vers votre instance principale : **aucun port entrant à ouvrir** sur vos serveurs distants, avec enrôlement unique et authentification par clé Ed25519.
-- **Mises à jour automatiques, délai de prudence & épinglage** — Détection régulière des nouvelles images (Docker Hub, `ghcr.io`, `lscr.io`…), mise à jour manuelle ou programmée la nuit (local & agents), politique d’épinglage par conteneur (`ignore`, `minor`, `patch` + note) et **délai de prudence** (`AUTO_UPDATE_DELAY`, 2 jours par défaut). Dockage se met aussi à jour **en 1 clic** depuis **Réglages › Dockage** sans perdre votre session.
-- **Failles de sécurité (CVE · Trivy)** — Option activable dans **Réglages › Mises à jour** : analyse séquentielle de vos images (**serveur local et agents distants**) via un conteneur éphémère Trivy durci (socket en lecture seule). Affiche les badges Critique/Haute, propose un onglet **Sécurité** avec bouton **Patcher maintenant**, contourne le délai de prudence la nuit en cas de faille et envoie des alertes dédiées sans inondation.
-- **Alertes multi-canaux & événements Docker** — Recevez vos notifications sur **Gotify (HTTPS)**, **ntfy**, **Discord**, **Telegram**, **Webhook** ou **e-mail (SMTP)** : connexion depuis un nouvel appareil, échecs répétés, résumé des mises à jour nocturnes, mise à jour interrompue, alertes CVE, seuil d’espace disque, conteneurs `unhealthy` / `OOMKilled` / crash-loop et agents hors ligne.
-- **Compte durci, Passkeys (WebAuthn) & Jetons API (PAT)** — Double authentification TOTP + codes de secours, **Passkeys / WebAuthn** conformes (vérification d’origine, `rpIdHash`, compteur anti-clonage), et **jetons API (`Bearer dk_…`)** à portée limitée (`read` ou `operate`) pour vos scripts, Home Assistant ou CI/CD.
-- **Réseaux, Volumes, Images & Sauvegardes chiffrées** — Inventaire et gestion complète des réseaux (connexion/déconnexion à chaud, inspect JSON), volumes, images et cache de build. Sauvegarde automatique locale (`data/sauvegardes/`, 7 versions) et **export/import portable chiffré (`.dockage-backup`)**, ainsi que l’export CSV/JSON du journal d’audit.
+- **Conteneurs & surveillance en direct** — Tous vos conteneurs regroupés par projet Compose : état, ports, réseaux, CPU et mémoire en temps réel. Démarrez, arrêtez, redémarrez, mettez en pause, éditez, recréez ou supprimez un conteneur, consultez ou téléchargez les logs, explorez l’inspect JSON ou ouvrez une **console interactive** sécurisée.
+- **Stacks Compose, modèles, `docker run` & GitOps** — Découverte automatique de vos stacks (`STACKS_DIRS` + labels Docker), éditeur YAML / `.env` intégré avec audit guidé des secrets, conversion de `docker run` en Compose, synchronisation depuis Git HTTPS et déploiements par **webhooks entrants**, **en local comme sur vos agents distants**.
+- **Agents distants (multi-serveurs)** — Pilotez plusieurs machines depuis une seule interface (conteneurs, stacks, réseaux, volumes, images et mises à jour nocturnes). L’agent se connecte vers votre instance principale en HTTPS/WSS : **aucun port entrant à ouvrir** sur vos serveurs distants.
+- **Mises à jour automatiques, délai de prudence & épinglage** — Détection régulière des nouvelles images (Docker Hub, `ghcr.io`, `lscr.io`…), mise à jour manuelle ou programmée la nuit (local & agents), politique d’épinglage par conteneur (`ignore`, `minor`, `patch`) et **délai de prudence** (`AUTO_UPDATE_DELAY`, 2 jours par défaut). Dockage se met aussi à jour **en 1 clic** (et peut enchaîner automatiquement la mise à jour de vos agents distants) sans perdre votre session.
+- **Failles de sécurité (CVE · Trivy)** — Option activable dans **Réglages › Mises à jour** : analyse de vos images (**serveur local et agents distants**) via Trivy, badges Critique/Haute, onglet **Sécurité** avec bouton **Patcher maintenant**, contournement du délai de prudence en cas de faille et alertes dédiées.
+- **Alertes multi-canaux & événements Docker** — Notifications sur **Gotify**, **ntfy**, **Discord**, **Telegram**, **Webhook** ou **e-mail (SMTP)** : nouvel appareil, échecs répétés, résumé des mises à jour, alertes CVE, espace disque, conteneurs en erreur et agents hors ligne.
+- **Compte durci, Passkeys & Jetons API** — Double authentification (2FA TOTP + codes de secours), **Passkeys (WebAuthn)** et **jetons API** à droits limités (lecture ou gestion) pour vos scripts, Home Assistant ou CI/CD.
+- **Réseaux, Volumes, Images & Sauvegardes chiffrées** — Gestion complète des réseaux, volumes, images et cache de build. Sauvegarde locale automatique (`data/sauvegardes/`, 7 versions), **export/import portable chiffré (`.dockage-backup`)** et export CSV/JSON du journal d’audit.
 
 ---
 
@@ -73,7 +73,7 @@ Ouvrez `http://IP-du-serveur:3088`, saisissez le code d'installation et créez v
 
 ## Mettre à jour
 
-Depuis l'interface : **Réglages › Dockage › Mettre à jour Dockage** (protégé par mot de passe et 2FA). Dockage télécharge la nouvelle image puis lance un conteneur éphémère qui le remplace avec **retour en arrière automatique** en cas d'échec.
+Depuis l'interface : **Réglages › Dockage › Mettre à jour Dockage** (protégé par mot de passe et 2FA). Dockage se remplace automatiquement avec **retour en arrière** en cas d'échec, et peut enchaîner la mise à jour des agents distants éligibles.
 
 Ou à la main, depuis le dossier de Dockage :
 
@@ -107,7 +107,6 @@ Tout se règle dans `.env` (modèle commenté : [`.env.example`](.env.example)),
 | `DISK_ALERT` | `90` | Seuil d'alerte disque plein (%) |
 | `STACKS_DIRS` | *(vide)* | Dossiers racines de stacks Compose (séparés par `,`), à monter 1:1 en `:rw` |
 | `CONTAINER_NAME` | `dockage` | Nom du conteneur (utile si plusieurs instances sur la même machine) |
-| `DOCKER_SOCKET` | `/var/run/docker.sock` | Chemin du socket Docker dans le conteneur |
 
 - **Reverse proxy HTTPS** : pointez vers `http://127.0.0.1:3088` (ou `http://dockage:3000` sur un réseau Docker commun), puis définissez `DOMAIN`.
 - **N'ouvrez jamais** le port `3088` directement vers Internet (utilisez un VPN ou un reverse proxy HTTPS).
