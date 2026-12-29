@@ -299,13 +299,20 @@ module.exports = router => {
       if (pulled.Id === meInfo.Image) {
         checks.markUpdated(core.nameOf(me));
         let agentsStarted = 0;
+        const agentErrors = [];
         for (const id of validAgentIds) {
-          try { await agents.startSelfUpdate(id, { forcePull: true }); agentsStarted++; } catch {}
+          const a = agents.getAgent(id);
+          try {
+            await agents.startSelfUpdate(id, { forcePull: true });
+            agentsStarted++;
+          } catch (e) {
+            agentErrors.push({ id, name: a?.name || id, error: e.message || 'Impossible de lancer la mise à jour' });
+          }
         }
         if (agentsStarted) {
           audit(req, 'mise à jour groupée d’agents lancée', `${agentsStarted} agent${agentsStarted > 1 ? 's' : ''} (Dockage déjà à jour)`, 'ok');
         }
-        return send(200, { upToDate: true, imageId: pulled.Id, agentsStarted });
+        return send(200, { upToDate: true, imageId: pulled.Id, agentsStarted, ...(agentErrors.length ? { agentErrors } : {}) });
       }
 
       // Nettoie les anciens helpers terminés avant d'en créer un nouveau.

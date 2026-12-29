@@ -691,9 +691,10 @@ function openSelfUpdateModal(rawOpts) {
   const codeIn = h('input.input', { type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', placeholder: 'Code 2FA (ou code de secours)' });
   const codeField = h('div.srvfield', h('label', 'Code de double authentification'), codeIn);
   codeField.hidden = true;
-  const chainChk = chainable.length ? h('input', { type: 'checkbox', checked: defaultChain }) : null;
+  const chainChk = chainable.length ? h('input', { type: 'checkbox' }) : null;
+  if (chainChk) chainChk.checked = defaultChain;
   const titleText = () => (chainChk?.checked
-    ? `Mettre à jour Dockage + ${plural(chainable.length, '1 agent', `${chainable.length} agents`)} ?`
+    ? `Mettre à jour Dockage + ${plural(chainable.length, 'agent', 'agents')} ?`
     : 'Mettre à jour Dockage maintenant ?');
   const descText = () => (chainChk?.checked
     ? 'Dockage télécharge la dernière image puis redémarre (retour en arrière automatique en cas d’échec). Dès son retour, les agents sélectionnés seront mis à jour automatiquement.'
@@ -832,9 +833,15 @@ function openSelfUpdateModal(rawOpts) {
           updating = false;
           cancelBtn.disabled = false;
           close();
-          if (r.agentsStarted > 0) {
-            toast(`Dockage est déjà à jour ; mise à jour de ${plural(r.agentsStarted, '1 agent', `${r.agentsStarted} agents`)} lancée.`, 'ok');
+          const errs = Array.isArray(r.agentErrors) ? r.agentErrors : [];
+          if (r.agentsStarted > 0 && errs.length) {
+            toast(`Dockage à jour ; ${plural(r.agentsStarted, 'agent lancé', 'agents lancés')}, ${plural(errs.length, 'échec', 'échecs')} (${errs.map(x => `${x.name} : ${x.error}`).join(' ; ')}).`, 'warn');
             if (typeof refreshAgents === 'function') refreshAgents();
+          } else if (r.agentsStarted > 0) {
+            toast(`Dockage est déjà à jour ; mise à jour de ${plural(r.agentsStarted, 'agent', 'agents')} lancée.`, 'ok');
+            if (typeof refreshAgents === 'function') refreshAgents();
+          } else if (errs.length) {
+            toast(`Dockage est déjà à jour, mais la mise à jour des agents a échoué : ${errs.map(x => `${x.name} : ${x.error}`).join(' ; ')}`, 'err');
           } else {
             toast('Dockage est déjà sur la dernière version disponible.', 'ok');
           }

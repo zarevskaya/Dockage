@@ -503,9 +503,12 @@ test('auto-mise à jour agent : refusée sans ALLOW_SELF_UPDATE et mauvais mot d
     config: { Labels: { 'org.opencontainers.image.title': 'dockage-agent' } },
     local: true,
   });
+  const dockageDigest = centralDocker.publish('ghcr.io/zarevskaya/dockage:latest', {
+    config: { Labels: { 'org.opencontainers.image.title': 'dockage' } },
+  });
   const dockageV2Id = centralDocker.addImage('ghcr.io/zarevskaya/dockage:latest', {
     config: { Labels: { 'org.opencontainers.image.title': 'dockage' } },
-    local: true,
+    digest: dockageDigest,
   });
   centralDocker.run('dockage', { Image: 'ghcr.io/zarevskaya/dockage:latest', Labels: { 'dockage.self': 'true' } });
 
@@ -579,4 +582,106 @@ test('auto-mise à jour agent : refusée sans ALLOW_SELF_UPDATE et mauvais mot d
   assert.equal(chainedResult.imageId, v4Id);
   const afterChain = remoteDocker.findContainer('dockage-agent');
   assert.ok(afterChain && afterChain.Image === v4Id && afterChain.State.Running, 'le conteneur agent tourne désormais sur v4');
+
+  // 5) Garde-fou rollback : si Dockage n'est pas sur target.to au redémarrage, les agents ne sont PAS mis à jour
+  const v5Id = centralDocker.addImage('dockage-agent:latest', {
+    config: { Labels: { 'org.opencontainers.image.title': 'dockage-agent' } },
+    local: true,
+  });
+  agent.stop();
+  central2.stop();
+  await new Promise(r => setTimeout(r, 200));
+
+  const dbRollback = JSON.parse(fs.readFileSync(dbFile, 'utf8'));
+  dbRollback.pendingSelfUpdate = {
+    name: 'dockage',
+    from: dockageV2Id,
+    to: 'sha256:' + 'f'.repeat(64), // ne correspond pas à dockageV2Id (simule un rollback de Dockage)
+    at: Date.now(),
+    agentIds: [enrolled.agentId],
+  };
+  fs.writeFileSync(dbFile, JSON.stringify(dbRollback));
+
+  const central3 = await new Promise((resolve, reject) => {
+    const proc = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
+      env: {
+        ...process.env,
+        DOCKER_SOCKET: centralSock,
+        DATA_DIR: centralData,
+        LISTEN_PORT: String(port),
+        NO_SCHEDULER: '1',
+        DOCKAGE_TEST_TIMING: '1',
+        DOMAIN: '',
+        ALLOWED_HOSTS: '',
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let out = '', err = '', ready = false;
+    proc.stdout.on('data', d => {
+      out += d.toString();
+      if (!ready && /joignable/.test(out)) {
+        ready = true;
+        resolve({ proc, stop: () => proc.kill('SIGTERM') });
+      }
+    });
+    proc.stderr.on('data', d => { err += d.toString(); });
+    proc.on('exit', code => { if (!ready) reject(new Error(`Central3 exited ${code}: ${err || out}`)); });
+  });
+  t.after(() => central3.stop());
+
+  let unexpectedUpdate = false;
+  agent = createAgentRuntime({
+    url: `http://127.0.0.1:${port}`,
+    enrollToken: '',
+    allowInsecure: true,
+    allowSelfUpdate: true,
+    dataDir: agentData,
+    aliveFile: path.join(dir, 'agent.alive'),
+    silent: true,
+    onSelfUpdate: async () => { unexpectedUpdate = true; },
+  });
+  await agent.start();
+  await new Promise(r => setTimeout(r, 400));
+  assert.equal(unexpectedUpdate, false, 'aucune MAJ agent déclenchée si Dockage a fait un rollback');
+
+  // 6) POST /api/self-update avec agentIds quand Dockage est déjà à jour : lance l'agent v5 et déduplique les IDs
+  const login3 = await httpReq(port, 'POST', '/api/login', {
+    origin,
+    body: { username: 'admin', password: 'SuperPassword123!' },
+  });
+  assert.equal(login3.status, 200);
+  const cookie3 = (login3.headers['set-cookie'] || []).map(c => c.split(';')[0]).join('; ');
+  let directResult = null;
+  agent.stop();
+  await new Promise(r => setTimeout(r, 150));
+  agent = createAgentRuntime({
+    url: `http://127.0.0.1:${port}`,
+    enrollToken: '',
+    allowInsecure: true,
+    allowSelfUpdate: true,
+    dataDir: agentData,
+    aliveFile: path.join(dir, 'agent.alive'),
+    silent: true,
+    onSelfUpdate: async ({ targetContainerId, targetImageId }) => {
+      directResult = await runSelfUpdate({
+        targetContainerId,
+        targetImageId,
+        timing: { poll: 15, grace: 60, healthMax: 300, delay: 10 },
+        log: () => {},
+      });
+    },
+  });
+  await agent.start();
+
+  const upToDateRes = await httpReq(port, 'POST', '/api/self-update', {
+    cookie: cookie3,
+    origin,
+    body: { password: 'SuperPassword123!', agentIds: [enrolled.agentId, enrolled.agentId, 'id-invalide'] },
+  });
+  assert.equal(upToDateRes.status, 200);
+  assert.equal(upToDateRes.data.upToDate, true);
+  assert.equal(upToDateRes.data.agentsStarted, 1);
+  assert.equal(upToDateRes.data.agentErrors, undefined);
+  for (let i = 0; i < 80 && !directResult; i++) await new Promise(r => setTimeout(r, 50));
+  assert.ok(directResult && directResult.imageId === v5Id, 'agent mis à jour vers v5 via POST /api/self-update');
 });

@@ -387,6 +387,7 @@ function updateUpdates() {
   };
 
   const selfUpdate = o.containers.find(c => c.self && (c.nodeId || S.node || 'local') === 'local' && c.check?.state === 'update') || null;
+  const combinedSystem = !!(selfUpdate && agentItems.length);
   const selfRow = selfUpdate ? h('div.uprow',
     h('span.upsel-none'),
     h('span.dot.running'),
@@ -394,16 +395,17 @@ function updateUpdates() {
       h('div.who-top', h('b', selfUpdate.name), h('span.chip.srvtag', 'Dockage'), cveChip(selfUpdate)),
       h('span.mono', selfUpdate.image)),
     h('span.chip.update', icon('up'), 'Nouvelle version'),
-    h('button.btn.sm.primary', { type: 'button', onclick: () => openSelfUpdateModal({ includeAgents: false }) }, icon('sparkles'), 'Mettre à jour Dockage')) : null;
-
-  const combinedSystem = !!(selfUpdate && agentItems.length);
+    h('button.btn.sm.primary', {
+      type: 'button',
+      onclick: () => openSelfUpdateModal(combinedSystem && canBatchAgents.length ? { includeAgents: false } : {}),
+    }, icon('sparkles'), 'Mettre à jour Dockage')) : null;
   const systemSection = combinedSystem ? [
     h('div.row', { style: 'align-items:center;justify-content:space-between;gap:10px;margin:22px 0 10px' },
       h('div.section-title', { style: 'margin:0' }, 'Dockage et agents'),
       canBatchAgents.length ? h('button.btn.sm.primary', {
         type: 'button',
         onclick: () => openSelfUpdateModal({ includeAgents: true }),
-      }, icon('sparkles'), `Mettre à jour Dockage + ${plural(canBatchAgents.length, '1 agent', `${canBatchAgents.length} agents`)}`) : null),
+      }, icon('sparkles'), `Mettre à jour Dockage + ${plural(canBatchAgents.length, 'agent', 'agents')}`) : null),
     h('div.glass#upself', { style: 'border-radius:var(--r2);margin-bottom:20px' }, selfRow, ...agentItems.map(agentRow)),
   ] : null;
 
@@ -430,7 +432,7 @@ function updateUpdates() {
         waiting.length ? h('div.row', { style: 'flex-wrap:wrap;justify-content:flex-end' }, toggleAll, allBtn) : null)
     : selfUpdate && canBatchAgents.length
       ? h('div.banner.glass', h('div.glow', icon('sparkles')), h('div', { style: 'flex:1' },
-          h('h3', `Mise à jour de Dockage + ${plural(canBatchAgents.length, '1 agent', `${canBatchAgents.length} agents`)} disponible`),
+          h('h3', `Mise à jour de Dockage + ${plural(canBatchAgents.length, 'agent', 'agents')} disponible`),
           h('p', 'Une nouvelle version de Dockage et de ses agents est disponible. Mettez à jour l’ensemble en 1 clic : Dockage redémarre d’abord, puis les agents suivent automatiquement.')),
           h('button.btn.primary', { type: 'button', onclick: () => openSelfUpdateModal({ includeAgents: true }) }, icon('sparkles'), 'Mettre à jour Dockage + agents'))
     : selfUpdate

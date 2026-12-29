@@ -789,15 +789,21 @@ async function startSelfUpdate(agentId, { forcePull = false } = {}) {
 async function consumePendingUpdate(agentId) {
   const entry = pendingAgentUpdates.get(agentId);
   if (!entry) return false;
-  pendingAgentUpdates.delete(agentId);
-  if (Date.now() > entry.expiresAt) return false;
+  if (Date.now() > entry.expiresAt) {
+    pendingAgentUpdates.delete(agentId);
+    return false;
+  }
   const a = getAgent(agentId);
   const name = a?.name || agentId;
   try {
     await startSelfUpdate(agentId, { forcePull: true });
+    pendingAgentUpdates.delete(agentId);
     record('mise à jour de l’agent lancée (suite à MAJ Dockage)', name, '', 'ok');
     return true;
   } catch (e) {
+    // Erreur transitoire (agent brièvement déconnecté pendant la fenêtre de reconnexion) : on garde l'entrée jusqu'au TTL.
+    if (e?.status === 503 && Date.now() < entry.expiresAt) return false;
+    pendingAgentUpdates.delete(agentId);
     record('mise à jour agent ignorée (suite à MAJ Dockage)', `${name} : ${e.message || 'impossible'}`, '', 'err');
     return false;
   }
@@ -818,7 +824,11 @@ function schedulePostRebootUpdates(agentIds, { ttlMs = 5 * 60 * 1000 } = {}) {
   pendingAgentCleanupTimer = setTimeout(() => {
     const t = Date.now();
     for (const [id, entry] of pendingAgentUpdates) {
-      if (t >= entry.expiresAt) pendingAgentUpdates.delete(id);
+      if (t >= entry.expiresAt) {
+        pendingAgentUpdates.delete(id);
+        const a = getAgent(id);
+        record('mise à jour agent expirée (suite à MAJ Dockage)', `${a?.name || id} : non reconnecté dans le délai imparti`, '', 'err');
+      }
     }
     pendingAgentCleanupTimer = null;
   }, ttlMs + 1000);

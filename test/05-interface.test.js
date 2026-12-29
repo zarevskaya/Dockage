@@ -1648,3 +1648,68 @@ test('page Mises à jour : agent distant à mettre à jour visible, action Màj 
   assert.ok(!document.querySelector('#upagents'), 'bloc agent masqué après fermeture');
   assert.deepEqual(errors.map(e => e.message), []);
 });
+
+test('page Mises à jour : MAJ combinée Dockage + agents (bandeau unifié, modale avec agentIds et erreurs)', async () => {
+  const { ctx, document, errors } = browser();
+  const sent = [];
+  const oldImg = 'sha256:' + 'a'.repeat(64);
+  const newImg = 'sha256:' + 'b'.repeat(64);
+  ctx.replies['/api/agents'] = {
+    agents: [{ id: '1111222233334444', name: 'streambox', online: true, readOnly: false, readOnlyPolicy: false, allowSelfUpdate: true, imageId: oldImg, containers: 4, running: 4, updates: 0 }],
+    local: { updates: 0 },
+    localAgentImage: { id: newImg, shortId: 'bbbbbbbbbbbb' },
+  };
+  ctx.replies['/api/overview'] = {
+    host: { name: 'Tous' },
+    nodes: [{ id: 'local', name: 'Local', online: true, updatesCount: 0 }, { id: '1111222233334444', name: 'streambox', online: true, updatesCount: 0 }],
+    containers: [
+      { id: 'b'.repeat(64), name: 'dockage', image: 'ghcr.io/zarevskaya/dockage:latest', state: 'running', status: 'Up', health: null, ports: [], project: 'dockage', nodeId: 'local', nodeName: 'Local', self: true, check: { state: 'update', at: Date.now() } },
+    ],
+    schedule: { checkHours: 6, autoTime: '04:00', autoDelay: 2 },
+    lastCheck: Date.now(),
+  };
+  ctx.replies['/api/2fa'] = { enabled: false };
+  ctx.replies['/api/self-update'] = o => {
+    const body = JSON.parse(o.body);
+    sent.push(body);
+    if (body.agentIds?.length) {
+      return { upToDate: true, agentsStarted: 0, agentErrors: [{ id: '1111222233334444', name: 'streambox', error: 'Hors ligne' }] };
+    }
+    return { upToDate: true, agentsStarted: 0 };
+  };
+  vm.runInContext(bundle, ctx);
+  await ctx.__app.startApp(); await settle();
+  ctx.__app.selectNode('all', 'mises-a-jour');
+  ctx.__app.route(); await settle();
+
+  const page = document.querySelector('#page');
+  assert.match(page.textContent, /Mise à jour de Dockage \+ 1 agent disponible/);
+  const unified = document.querySelector('#upself');
+  assert.ok(unified, 'section unifiée Dockage et agents présente');
+  assert.ok(!document.querySelector('#upagents'), 'pas de section agents dupliquée');
+  assert.match(unified.textContent, /dockage/);
+  assert.match(unified.textContent, /streambox/);
+
+  // 1) Clic sur le bouton combiné : case cochée par défaut et agentIds envoyés
+  click(findButton(page, /Mettre à jour Dockage \+ agents/)); await settle();
+  let modal = document.querySelector('.modal');
+  assert.ok(modal, 'modale ouverte');
+  let chk = [...modal.walk()].find(n => n.tagName === 'input' && n.attrs.type === 'checkbox');
+  assert.ok(chk && chk.checked === true, 'case d’enchaînement des agents cochée par défaut');
+  let pw = [...modal.walk()].find(n => n.tagName === 'input' && n.attrs.type === 'password');
+  pw.value = 'MonMotDePasse123!';
+  submit([...modal.walk()].find(n => n.tagName === 'form')); await settle();
+  assert.deepEqual(sent[0], { password: 'MonMotDePasse123!', agentIds: ['1111222233334444'] });
+  assert.match(document.querySelector('#toasts').textContent, /Hors ligne/, 'erreur d’agent remontée dans le toast');
+
+  // 2) Clic sur le bouton individuel de Dockage dans la section combinée : case décochée par défaut
+  click(findButton(unified, /^Mettre à jour Dockage$/)); await settle();
+  modal = document.querySelector('.modal');
+  chk = [...modal.walk()].find(n => n.tagName === 'input' && n.attrs.type === 'checkbox');
+  assert.ok(chk && chk.checked === false, 'case décochée quand on choisit Dockage seul');
+  pw = [...modal.walk()].find(n => n.tagName === 'input' && n.attrs.type === 'password');
+  pw.value = 'MonMotDePasse123!';
+  submit([...modal.walk()].find(n => n.tagName === 'form')); await settle();
+  assert.deepEqual(sent[1], { password: 'MonMotDePasse123!' });
+  assert.deepEqual(errors.map(e => e.message), []);
+});
