@@ -228,7 +228,7 @@ function sparkline(values, { max, height = 24, fill = true, id = 'g' + Math.rand
 }
 
 /* ---------- Apparence (Réglages › Apparence ; voir src/ui.js et public/theme.js) ---------- */
-const UI_THEMES = [['violet', 'Violet', '#8b7bff', '#2fd4f0'], ['ocean', 'Bleu ciel', '#3b82f6', '#22d3ee'], ['emerald', 'Émeraude', '#3fa37c', '#8fd9c4'],
+const UI_THEMES = [['auto', 'Du thème (auto)', 'var(--v)', 'var(--c)'], ['violet', 'Violet', '#8b7bff', '#2fd4f0'], ['ocean', 'Bleu ciel', '#3b82f6', '#22d3ee'], ['emerald', 'Émeraude', '#3fa37c', '#8fd9c4'],
   ['cyan', 'Turquoise', '#06b6d4', '#67e8f9'], ['indigo', 'Indigo', '#6366f1', '#a5b4fc'], ['amber', 'Ambre', '#e8962e', '#f5cf6b'],
   ['rose', 'Corail', '#f43f5e', '#fb923c'], ['slate', 'Graphite', '#9aa1ad', '#d6d9df']];
 const UI_THEME_ALIASES = { foret: 'emerald', ambre: 'amber', graphite: 'slate' };
@@ -241,9 +241,20 @@ const UI_ANIMS = [['aucune', 'Aucune', 'Fond fixe, sans mouvement.'], ['halo', '
   ['ciel', 'Ciel étoilé', 'Étoiles qui scintillent et étoiles filantes.'], ['lucioles', 'Lucioles', 'De petites lumières qui montent et clignotent doucement.'],
   ['pluie', 'Pluie de caractères', 'Des colonnes de caractères qui tombent, façon terminal.'],
   ['prisme', 'Prisme', 'Faisceaux lumineux doux qui glissent en diagonale.'], ['neige', 'Neige', 'Flocons légers qui dérivent doucement.']];
-// Ambiances (fond du mode sombre), communes aux 3 applications : clé, nom, description, couleur de l'aperçu.
-const UI_BGS = [['graphite', 'Graphite', 'L’ambiance d’origine : gris anthracite.', '#08080c'], ['nuit', 'Nuit', 'Bleu marine profond, plus froid.', '#070b14'],
-  ['moka', 'Moka', 'Brun chaud, doux pour les yeux le soir.', '#0f0b09'], ['noir', 'Noir pur', 'Noir total, très contrasté ; économise la batterie des écrans OLED.', '#000000']];
+// Thèmes visuels (Sombre + déclinaison Claire) : [id, label, desc, darkBg, darkCard, darkAcc, lightBg, lightCard, lightAcc]
+const UI_BGS = [
+  ['graphite', 'Graphite', 'Ardoise équilibrée d’origine.', '#08080c', '#12121b', '#8b7bff', '#f5f5f9', '#ffffff', '#5a48d8'],
+  ['noir', 'OLED Noir pur', 'Contraste maximal.', '#000000', '#0b0b0c', '#8b7bff', '#ffffff', '#fafafa', '#5a48d8'],
+  ['nuit', 'Nuit polaire', 'Bleu nocturne profond.', '#070b14', '#101829', '#3b82f6', '#edf2f9', '#ffffff', '#1d4ed8'],
+  ['moka', 'Moka Café', 'Brun chaud & crème.', '#140f0c', '#251c17', '#d4915e', '#f6f0e9', '#fffbf6', '#9a5828'],
+  ['catppuccin', 'Catppuccin', 'Mocha sombre / Latte clair.', '#181825', '#262738', '#cba6f7', '#eff1f5', '#ffffff', '#8839ef'],
+  ['gruvbox', 'Gruvbox', 'Terreux & ambré.', '#1d2021', '#32302f', '#fabd2f', '#fbf1c7', '#fdf6d7', '#b57614'],
+  ['nord', 'Nord', 'Arctique & glacier.', '#242933', '#353c4a', '#88c0d0', '#eceff4', '#f8fafc', '#4c6d96'],
+  ['tokyo', 'Tokyo Night', 'Néon nocturne / Jour.', '#16161e', '#222436', '#7aa2f7', '#e1e2e7', '#f4f5f9', '#2e7de9'],
+  ['dracula', 'Dracula', 'Violet & magenta.', '#21222c', '#313444', '#bd93f9', '#f6f5fa', '#ffffff', '#7c3aed'],
+  ['rose-pine', 'Rosé Pine', 'Velours & aube rosée.', '#15131f', '#26233a', '#ebbcba', '#faf4ed', '#fffaf3', '#b4637a'],
+  ['forest', 'Everforest', 'Vert forêt organique.', '#1a2023', '#2b3438', '#a7c080', '#fdf6e3', '#fffbf0', '#6e9438'],
+];
 // Effets de la barre de progression des mises à jour.
 const UI_PROGRESS = [['aucun', 'Sobre', 'Dégradé simple aux couleurs du thème, sans animation.'],
   ['shimmer', 'Reflet glissant', 'Un éclat lumineux doux qui parcourt la barre.'],
@@ -259,14 +270,14 @@ const UI_SURFACES = [
 ];
 const UI_BG_PRESETS = [
   ['none', 'Uni', 'none', ''],
-  ['aurora', 'Aurore', 'radial-gradient(ellipse at 25% 0%,rgba(var(--v-rgb),.36),transparent 70%),radial-gradient(ellipse at 85% 20%,rgba(var(--c-rgb),.26),transparent 70%)', ''],
-  ['mesh', 'Halo', 'radial-gradient(circle at 20% 20%,rgba(var(--v-rgb),.34),transparent 55%),radial-gradient(circle at 80% 80%,rgba(var(--c-rgb),.28),transparent 55%)', ''],
+  ['aurora', 'Aurore', 'radial-gradient(ellipse at 25% 0%,rgba(var(--amb-rgb),.32),transparent 70%),radial-gradient(ellipse at 85% 20%,rgba(var(--amb2-rgb),.22),transparent 70%)', ''],
+  ['mesh', 'Halo', 'radial-gradient(circle at 20% 20%,rgba(var(--amb-rgb),.30),transparent 55%),radial-gradient(circle at 80% 80%,rgba(var(--amb2-rgb),.24),transparent 55%)', ''],
   ['sunset', 'Crépuscule', 'radial-gradient(circle at 20% 15%,rgba(251,146,60,.45),transparent 60%),radial-gradient(circle at 82% 30%,rgba(244,63,94,.4),transparent 60%),radial-gradient(circle at 50% 95%,rgba(99,102,241,.35),transparent 65%)', ''],
   ['ocean', 'Abysse', 'radial-gradient(circle at 18% 20%,rgba(6,182,212,.45),transparent 60%),radial-gradient(circle at 82% 80%,rgba(16,185,129,.35),transparent 60%),radial-gradient(circle at 50% 50%,rgba(37,99,235,.35),transparent 65%)', ''],
   ['forest', 'Forêt', 'radial-gradient(circle at 25% 15%,rgba(16,185,129,.42),transparent 62%),radial-gradient(circle at 80% 85%,rgba(132,204,22,.28),transparent 60%)', ''],
   ['cosmos', 'Cosmos', 'radial-gradient(1.5px 1.5px at 30% 35%,rgba(var(--fg-rgb),.75),transparent),radial-gradient(1.2px 1.2px at 72% 28%,rgba(var(--fg-rgb),.65),transparent),radial-gradient(circle at 25% 20%,rgba(139,92,246,.48),transparent 60%),radial-gradient(circle at 80% 85%,rgba(56,189,248,.35),transparent 60%)', ''],
   ['grid', 'Trame', 'linear-gradient(to right,rgba(148,163,184,.25) 1px,transparent 1px),linear-gradient(to bottom,rgba(148,163,184,.25) 1px,transparent 1px)', '12px 12px'],
-  ['dots', 'Points', 'radial-gradient(rgba(148,163,184,.4) 1px,transparent 1px),radial-gradient(ellipse at 50% 0%,rgba(var(--v-rgb),.32),transparent 70%)', '10px 10px,100% 100%'],
+  ['dots', 'Points', 'radial-gradient(rgba(148,163,184,.4) 1px,transparent 1px),radial-gradient(ellipse at 50% 0%,rgba(var(--amb-rgb),.28),transparent 70%)', '10px 10px,100% 100%'],
 ];
 const UI_ITEM_COLORS = [
   ['accent', 'Assortie à l’accent', 'var(--v)'], ['amber', 'Ambre', '#fbbf24'], ['sky', 'Bleu', '#38bdf8'],
@@ -295,7 +306,7 @@ const wpUrl = (slot, v) => `${slot === 'login' ? '/api/ui/login-wallpaper' : '/a
 // screen : écran affiché ('app' ou 'login') ; la page de connexion a ses propres réglages (animation, accent, fond, halos).
 const UI = {
   now: {
-    theme: 'violet', mode: 'dark', bg: 'graphite', surface: 'default', bgPreset: 'none', itemColor: 'accent',
+    theme: 'auto', mode: 'dark', bg: 'graphite', surface: 'default', bgPreset: 'none', itemColor: 'accent',
     density: 'comfortable', defaultView: 'tableau', glass: null, anim: 'aucune', uiGlow: true,
     wpDim: 35, wpBlur: 4, hasWallpaper: false, wallpaperV: '',
     loginAnim: 'meme', loginTheme: 'meme', loginBgPreset: 'meme', loginGlow: true, loginGlass: null,
@@ -354,7 +365,7 @@ function applyUi(ui) {
   const normT = normUiTheme(ui.theme);
   const normLT = ui.loginTheme === 'meme' ? 'meme' : normUiTheme(ui.loginTheme);
   UI.now = {
-    theme: UI_THEMES.some(t => t[0] === normT) ? normT : 'violet',
+    theme: normT === 'auto' || UI_THEMES.some(t => t[0] === normT) ? normT : 'auto',
     mode: ['dark', 'light', 'auto'].includes(ui.mode) ? ui.mode : 'dark',
     bg: UI_BGS.some(b => b[0] === ui.bg) ? ui.bg : 'graphite',
     surface: UI_SURFACES.some(s => s[0] === ui.surface) ? ui.surface : 'default',
@@ -419,7 +430,8 @@ function applyUi(ui) {
   syncWallpaperBackdrop(login);
   bgFx(anim, light);
   syncBrandText();
-  document.querySelector?.('meta[name="theme-color"]')?.setAttribute('content', light ? '#f5f5f9' : UI_BGS.find(b => b[0] === UI.now.bg)[3]);
+  const bgObj = UI_BGS.find(b => b[0] === UI.now.bg) || UI_BGS[0];
+  document.querySelector?.('meta[name="theme-color"]')?.setAttribute('content', light ? bgObj[6] : bgObj[3]);
   document.querySelector?.('meta[name="color-scheme"]')?.setAttribute('content', light ? 'light' : 'dark');
 }
 /* Animations dessinées en fond (#bgfx) : particules, et celles reprises de CometSSH (ciel étoilé, lucioles, pluie de
@@ -579,7 +591,8 @@ function bgFx(kind, light) {
     last = t;
     if (t - tint > 2000 || !tint) {
       tint = t;
-      pal = { acc: getComputedStyle(document.documentElement).getPropertyValue('--v-rgb').trim() || '139,123,255',
+      const cs = getComputedStyle(document.documentElement);
+      pal = { acc: cs.getPropertyValue('--amb-rgb').trim() || cs.getPropertyValue('--v-rgb').trim() || '139,123,255',
         white: light ? '40,40,70' : '236,238,240', blue: light ? '60,80,140' : '205,220,240' };
     }
     g.clearRect(0, 0, w, ht);

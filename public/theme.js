@@ -1,13 +1,13 @@
 /* Chargé en tête de page, avant la feuille de style : remet le thème et le mode retenus (Réglages › Apparence) avant
    le premier affichage, pour éviter un « flash » de l'ancien thème. L'appli relit ensuite les réglages du serveur. */
 (function () {
-  var theme = 'violet', mode = 'dark', bg = 'graphite', surface = 'default', bgPreset = 'none', itemColor = 'accent', density = 'comfortable', anim = 'aucune', progress = 'aucun', uiGlow = 'on', glass = null, loginGlass = null, motion = 'auto', antiCoilWhine = false;
+  var theme = 'auto', mode = 'dark', bg = 'graphite', surface = 'default', bgPreset = 'none', itemColor = 'accent', density = 'comfortable', anim = 'aucune', progress = 'aucun', uiGlow = 'on', glass = null, loginGlass = null, motion = 'auto', antiCoilWhine = false;
   try {
     var ui = JSON.parse(localStorage.getItem('dockage.ui') || '{}') || {};
     var themeAliases = { foret: 'emerald', ambre: 'amber', graphite: 'slate' };
     if (typeof ui.theme === 'string' && themeAliases[ui.theme]) ui.theme = themeAliases[ui.theme];
-    if (['violet', 'ocean', 'emerald', 'cyan', 'indigo', 'amber', 'rose', 'slate'].indexOf(ui.theme) > -1) theme = ui.theme;
-    if (['graphite', 'nuit', 'moka', 'noir'].indexOf(ui.bg) > -1) bg = ui.bg;
+    if (['auto', 'violet', 'ocean', 'emerald', 'cyan', 'indigo', 'amber', 'rose', 'slate'].indexOf(ui.theme) > -1) theme = ui.theme;
+    if (['graphite', 'noir', 'nuit', 'moka', 'catppuccin', 'gruvbox', 'nord', 'tokyo', 'dracula', 'rose-pine', 'forest'].indexOf(ui.bg) > -1) bg = ui.bg;
     if (['default', 'accent', 'navy', 'indigo', 'emerald', 'amber', 'rose', 'carbon'].indexOf(ui.surface) > -1) surface = ui.surface;
     if (['none', 'aurora', 'mesh', 'sunset', 'ocean', 'forest', 'cosmos', 'grid', 'dots'].indexOf(ui.bgPreset) > -1) bgPreset = ui.bgPreset;
     if (['accent', 'amber', 'sky', 'violet', 'emerald', 'cyan', 'rose', 'slate'].indexOf(ui.itemColor) > -1) itemColor = ui.itemColor;

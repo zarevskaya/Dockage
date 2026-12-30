@@ -8,8 +8,8 @@ const { createFakeDocker } = require('./fake-docker');
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'dockage-ui-module-'));   // jamais le vrai dossier data/
 const ui = require('../src/ui');
 
-test('valeurs : 8 thèmes, 3 modes, 2 densités ; tout le reste refusé (anciens alias migrés)', () => {
-  assert.deepEqual(ui.THEMES, ['violet', 'ocean', 'emerald', 'cyan', 'indigo', 'amber', 'rose', 'slate']);
+test('valeurs : 8 thèmes + auto, 3 modes, 2 densités ; tout le reste refusé (anciens alias migrés)', () => {
+  assert.deepEqual(ui.THEMES, ['auto', 'violet', 'ocean', 'emerald', 'cyan', 'indigo', 'amber', 'rose', 'slate']);
   assert.deepEqual(ui.MODES, ['dark', 'light', 'auto']);
   assert.deepEqual(ui.DENSITIES, ['comfortable', 'compact']);
   assert.deepEqual(ui.clean({ theme: 'ocean', mode: 'auto', density: 'compact', appName: 'Mon Dockage', subtitle: 'NAS' }),
@@ -21,9 +21,9 @@ test('valeurs : 8 thèmes, 3 modes, 2 densités ; tout le reste refusé (anciens
   assert.deepEqual(ui.clean({}), {}, 'rien à changer');
 });
 
-test('ambiance (fond du mode sombre, comme CometSSH) : 4 choix, Graphite d’origine', () => {
-  assert.deepEqual(ui.BGS, ['graphite', 'nuit', 'moka', 'noir']);
-  assert.deepEqual(ui.clean({ bg: 'moka' }), { bg: 'moka' });
+test('thèmes visuels (Sombre + Clair) : 11 choix, Graphite d’origine', () => {
+  assert.deepEqual(ui.BGS, ['graphite', 'noir', 'nuit', 'moka', 'catppuccin', 'gruvbox', 'nord', 'tokyo', 'dracula', 'rose-pine', 'forest']);
+  assert.deepEqual(ui.clean({ bg: 'moka', theme: 'auto' }), { bg: 'moka', theme: 'auto' });
   for (const bad of [{ bg: 'rose' }, { bg: null }, { bg: ['nuit'] }]) assert.throws(() => ui.clean(bad), e => e.status === 400, JSON.stringify(bad));
 });
 
@@ -63,7 +63,7 @@ test('opacité des fenêtres (0 à 100, ou « par défaut ») et animation de fo
 
 test('CSS : chaque thème définit ses couleurs ; le mode clair redéfinit le fond et le texte ; plus de couleur écrite en dur', () => {
   const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'style.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-  for (const t of ui.THEMES) {
+  for (const t of ui.THEMES.filter(x => x !== 'auto')) {
     const block = new RegExp(`:root\\[data-accent="${t}"\\]\\{([^}]*)\\}`).exec(css);
     assert.ok(block, `thème ${t}`);
     for (const v of ['--v:', '--c:', '--v-rgb:', '--c-rgb:', '--v-text:', '--v-deep:']) assert.ok(block[1].includes(v), `thème ${t} : ${v}`);
@@ -100,7 +100,7 @@ test('/api/ui : lisible sans être connecté ; modification réservée aux perso
       proc.stdout.on('data', d => { out += d; const m = /Code d'installation : (\S+)/.exec(out); if (m) code = m[1]; if (code && /joignable/.test(out)) { clearTimeout(t); ok(); } });
     });
     const baseUi = {
-      theme: 'violet', mode: 'dark', bg: 'graphite', surface: 'default', bgPreset: 'none', itemColor: 'accent',
+      theme: 'auto', mode: 'dark', bg: 'graphite', surface: 'default', bgPreset: 'none', itemColor: 'accent',
       density: 'comfortable', defaultView: 'tableau', glass: null, anim: 'aucune', uiGlow: true,
       wpDim: 35, wpBlur: 4, hasWallpaper: false, wallpaperV: '',
       loginAnim: 'meme', loginTheme: 'meme', loginBgPreset: 'meme', loginGlow: true, loginGlass: null,
@@ -152,9 +152,9 @@ test('pas de flash au chargement : un petit script en tête de page remet le th�
   assert.deepEqual({ ...run(JSON.stringify({ theme: 'foret', mode: 'light' })) }, { accent: 'emerald', mode: 'light', bg: 'graphite', surface: 'default', bgPreset: 'none', itemColor: 'accent', density: 'comfortable', anim: 'aucune', progress: 'aucun', uiGlow: 'on' });
   assert.deepEqual({ ...run(JSON.stringify({ theme: 'emerald', mode: 'light' })) }, { accent: 'emerald', mode: 'light', bg: 'graphite', surface: 'default', bgPreset: 'none', itemColor: 'accent', density: 'comfortable', anim: 'aucune', progress: 'aucun', uiGlow: 'on' });
   assert.deepEqual({ ...run(JSON.stringify({ theme: 'ocean', mode: 'auto' }), true) }, { accent: 'ocean', mode: 'light', bg: 'graphite', surface: 'default', bgPreset: 'none', itemColor: 'accent', density: 'comfortable', anim: 'aucune', progress: 'aucun', uiGlow: 'on' });
-  assert.deepEqual({ ...run(null) }, { accent: 'violet', mode: 'dark', bg: 'graphite', surface: 'default', bgPreset: 'none', itemColor: 'accent', density: 'comfortable', anim: 'aucune', progress: 'aucun', uiGlow: 'on' }, 'rien de retenu : valeurs par défaut silencieuses');
-  assert.deepEqual({ ...run('{pas du json') }, { accent: 'violet', mode: 'dark', bg: 'graphite', surface: 'default', bgPreset: 'none', itemColor: 'accent', density: 'comfortable', anim: 'aucune', progress: 'aucun', uiGlow: 'on' }, 'valeur abîmée : sans erreur');
-  assert.deepEqual({ ...run(JSON.stringify({ theme: '"><img src=x>', mode: 'x' })) }, { accent: 'violet', mode: 'dark', bg: 'graphite', surface: 'default', bgPreset: 'none', itemColor: 'accent', density: 'comfortable', anim: 'aucune', progress: 'aucun', uiGlow: 'on' }, 'valeur inconnue : ignorée');
+  assert.deepEqual({ ...run(null) }, { accent: 'auto', mode: 'dark', bg: 'graphite', surface: 'default', bgPreset: 'none', itemColor: 'accent', density: 'comfortable', anim: 'aucune', progress: 'aucun', uiGlow: 'on' }, 'rien de retenu : valeurs par défaut silencieuses');
+  assert.deepEqual({ ...run('{pas du json') }, { accent: 'auto', mode: 'dark', bg: 'graphite', surface: 'default', bgPreset: 'none', itemColor: 'accent', density: 'comfortable', anim: 'aucune', progress: 'aucun', uiGlow: 'on' }, 'valeur abîmée : sans erreur');
+  assert.deepEqual({ ...run(JSON.stringify({ theme: '"><img src=x>', mode: 'x' })) }, { accent: 'auto', mode: 'dark', bg: 'graphite', surface: 'default', bgPreset: 'none', itemColor: 'accent', density: 'comfortable', anim: 'aucune', progress: 'aucun', uiGlow: 'on' }, 'valeur inconnue : ignorée');
 });
 
 // Signalé : en mode clair, le cadre de droite des Paramètres (les cartes « vitrées ») restait sombre. Le fond clair des
@@ -196,7 +196,7 @@ test('pas de flash : le petit script de tête remet aussi l’animation et l’o
   };
   assert.deepEqual(run(JSON.stringify({ theme: 'ocean', mode: 'dark', bg: 'moka', surface: 'indigo', bgPreset: 'aurora', itemColor: 'cyan', density: 'compact', glass: 70, anim: 'aurore', progress: 'flux', uiGlow: false, loginGlass: 25 })), { accent: 'ocean', mode: 'dark', bg: 'moka', surface: 'indigo', bgPreset: 'aurora', itemColor: 'cyan', density: 'compact', anim: 'aurore', progress: 'flux', uiGlow: 'off', loginGlass: '1', '--glass-a': '0.7', '--login-glass-a': '0.25' });
   assert.equal(run(JSON.stringify({ anim: 'neige' })).anim, 'neige', 'nouvelles animations reconnues');
-  assert.deepEqual(run(JSON.stringify({ glass: '1;background:url(x)', anim: 'feu', bg: '"><x', progress: 'bad', surface: 'x', bgPreset: 'x' })), { accent: 'violet', mode: 'dark', bg: 'graphite', surface: 'default', bgPreset: 'none', itemColor: 'accent', density: 'comfortable', anim: 'aucune', progress: 'aucun', uiGlow: 'on' }, 'valeurs piégées ignorées');
+  assert.deepEqual(run(JSON.stringify({ glass: '1;background:url(x)', anim: 'feu', bg: '"><x', progress: 'bad', surface: 'x', bgPreset: 'x' })), { accent: 'auto', mode: 'dark', bg: 'graphite', surface: 'default', bgPreset: 'none', itemColor: 'accent', density: 'comfortable', anim: 'aucune', progress: 'aucun', uiGlow: 'on' }, 'valeurs piégées ignorées');
   const acw = run(JSON.stringify({ antiCoilWhine: true, anim: 'ciel', progress: 'neon' }));
   assert.equal(acw.antiCoilWhine, 'on', 'antiCoilWhine activé dès le premier rendu');
   assert.equal(acw.anim, 'aucune', 'animation bruyante neutralisée par antiCoilWhine');
@@ -258,7 +258,7 @@ test('garde-fou : les choix d’apparence concordent entre le serveur, le script
   const p = { theme: keys(page.UI_THEMES), bg: keys(page.UI_BGS), anim: keys(page.UI_ANIMS), progress: keys(page.UI_PROGRESS) };
   assert.deepEqual(check(ui, h, p), [], 'les trois listes concordent');
   assert.deepEqual(check(ui, h, { ...p, anim: p.anim.slice(0, -1) }), ['animations'], 'le garde-fou repère bien un oubli');
-  for (const t of ui.THEMES) assert.match(css, new RegExp(`:root\\[data-accent="${t}"\\]\\{`), `style du thème ${t}`);
+  for (const t of ui.THEMES.filter(x => x !== 'auto')) assert.match(css, new RegExp(`:root\\[data-accent="${t}"\\]\\{`), `style du thème ${t}`);
   for (const b of ui.BGS) assert.match(css, new RegExp(`:root\\[data-bg="${b}"\\]\\{`), `style de l’ambiance ${b}`);
   for (const a of ui.ANIMS) assert.ok(new RegExp(`:root\\[data-anim="${a}"\\]`).test(css) || new RegExp(`^  ${a}\\(`, 'm').test(scenes), `animation ${a} : un style ou un dessin`);
   for (const pr of ui.PROGRESS.filter(x => x !== 'aucun')) {

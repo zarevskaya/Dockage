@@ -1288,7 +1288,7 @@ function paintLook() {
   const resetBtn = h('button.btn.ghost.sm', {
     type: 'button',
     onclick: () => save({
-      theme: 'violet', mode: 'dark', bg: 'graphite', surface: 'default', bgPreset: 'none',
+      theme: 'auto', mode: 'dark', bg: 'graphite', surface: 'default', bgPreset: 'none',
       itemColor: 'accent', density: 'comfortable', defaultView: 'tableau',
       glass: null, anim: 'aucune', uiGlow: true, wpDim: 35, wpBlur: 4, progress: 'aucun', antiCoilWhine: false,
       loginAnim: 'meme', loginTheme: 'meme', loginBgPreset: 'meme', loginGlow: true, loginGlass: null,
@@ -1339,26 +1339,44 @@ function paintLook() {
   });
   acwIn.checked = acw;
 
+  const effLight = document.documentElement.dataset.mode === 'light';
+  const curBg = UI_BGS.find(b => b[0] === UI.now.bg) || UI_BGS[0];
+  const autoAcc = effLight ? curBg[8] : curBg[5];
+  const isAutoAcc = !UI.now.theme || UI.now.theme === 'auto';
+
   fill(card,
     h('div.row', { style: 'justify-content:space-between;flex-wrap:wrap;margin-bottom:6px' },
-      h('h3', { style: 'margin:0' }, icon('sparkles'), 'Couleur d’accent'),
+      h('h3', { style: 'margin:0' }, icon('layers'), 'Thème visuel'),
       resetBtn),
     h('div.acw-box' + (acw ? '.on' : ''),
       h('div',
         h('b', 'Mode anti coil whine (silencieux GPU)'),
         h('span.faint', 'Coupe les animations, scènes canvas, flous et transitions GPU, et masque les options bruyantes pour éviter tout grésillement dans les enceintes.')),
       h('label.switch', acwIn, h('span.t'))),
+    h('p.muted', { style: 'font-size:13px' }, '11 thèmes complets adaptés aux modes Sombre et Clair, chacun avec sa palette et sa couleur d’accent signature.'),
+    h('div.animopts', UI_BGS.map(([key, name, text, dBg, dCard, dAcc, lBg, lCard, lAcc]) => {
+      const pBg = effLight ? lBg : dBg, pCard = effLight ? lCard : dCard, pAcc = effLight ? lAcc : dAcc;
+      return h('button.bgopt' + (UI.now.bg === key ? '.on' : ''), { type: 'button', 'aria-pressed': String(UI.now.bg === key), onclick: () => save({ bg: key, theme: 'auto' }) },
+        h('div.bgopt-bar', { style: `background:${pBg}` },
+          h('span.bgopt-card', { style: `background:${pCard}` }),
+          h('span.bgopt-dot', { style: `background:${pAcc}` })),
+        h('b', name), h('span', text));
+    })),
+    h('h3', { style: 'margin-top:22px' }, icon('sparkles'), 'Couleur d’accent'),
     h('p.muted', { style: 'font-size:13px' }, 'Les couleurs de l’interface : boutons, jauges, courbes. Le vert, l’orange et le rouge des alertes gardent leur sens.'),
-    h('div.swatches', UI_THEMES.map(([key, name, v, c]) => h('button.swatch' + (UI.now.theme === key ? '.on' : ''), { type: 'button', 'aria-pressed': String(UI.now.theme === key), onclick: () => save({ theme: key }) },
-      h('span.swatch-dot', { style: `background:linear-gradient(135deg,${v},${c})` }), name))),
+    h('div.swatches',
+      h('button.swatch' + (isAutoAcc ? '.on' : ''), { type: 'button', 'aria-pressed': String(isAutoAcc), onclick: () => save({ theme: 'auto' }) },
+        h('span.swatch-dot', { style: `background:${autoAcc}` }), 'Du thème (auto)'),
+      ...UI_THEMES.filter(([key]) => key !== 'auto').map(([key, name, v, c]) => h('button.swatch' + (UI.now.theme === key ? '.on' : ''), { type: 'button', 'aria-pressed': String(UI.now.theme === key), onclick: () => save({ theme: key }) },
+        h('span.swatch-dot', { style: `background:linear-gradient(135deg,${v},${c})` }), name))),
+    h('p.faint', { style: 'font-size:12px;margin-top:6px' },
+      isAutoAcc
+        ? `Utilise automatiquement la couleur signature du thème ${curBg[1]}.`
+        : `Surcharge personnalisée active — l’ambiance lumineuse de fond du thème ${curBg[1]} reste préservée.`),
     h('h3', { style: 'margin-top:22px' }, icon('box'), 'Couleur des icônes & badges'),
     h('p.muted', { style: 'font-size:13px' }, 'Couleur appliquée aux icônes, pastilles de conteneurs et en-têtes de groupes.'),
     h('div.swatches', UI_ITEM_COLORS.map(([key, name, col]) => h('button.swatch' + (UI.now.itemColor === key ? '.on' : ''), { type: 'button', 'aria-pressed': String(UI.now.itemColor === key), onclick: () => save({ itemColor: key }) },
       h('span.swatch-dot', { style: `background:${col}` }), name))),
-    h('h3', { style: 'margin-top:22px' }, icon('layers'), 'Ambiance'),
-    h('p.muted', { style: 'font-size:13px' }, 'Le fond de toute l’application, page de connexion comprise, en mode sombre (en mode clair, le fond reste clair).'),
-    h('div.animopts', UI_BGS.map(([key, name, text]) => h('button.bgopt' + (UI.now.bg === key ? '.on' : ''), { type: 'button', 'aria-pressed': String(UI.now.bg === key), onclick: () => save({ bg: key }) },
-      h('b', name), h('span', text)))),
     h('div',
       h('h3', { style: 'margin-top:22px' }, icon('moon'), 'Clair ou sombre'),
       h('div.seg.modes', { role: 'radiogroup', 'aria-label': 'Mode' }, MODES.map(([key, name]) => h('button' + (UI.now.mode === key ? '.on' : ''), { type: 'button', role: 'radio', 'aria-checked': String(UI.now.mode === key), onclick: () => save({ mode: key }) }, name)))),

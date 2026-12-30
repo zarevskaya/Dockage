@@ -4,12 +4,12 @@
 const { db, save } = require('./store');
 const wallpaper = require('./wallpaper');
 
-const THEMES = ['violet', 'ocean', 'emerald', 'cyan', 'indigo', 'amber', 'rose', 'slate'];
+const THEMES = ['auto', 'violet', 'ocean', 'emerald', 'cyan', 'indigo', 'amber', 'rose', 'slate'];
 const THEME_ALIASES = { foret: 'emerald', ambre: 'amber', graphite: 'slate' };
 const normTheme = v => (typeof v === 'string' && Object.hasOwn(THEME_ALIASES, v)) ? THEME_ALIASES[v] : v;
 const MODES = ['dark', 'light', 'auto'];
 const ANIMS = ['aucune', 'halo', 'aurore', 'vagues', 'grille', 'particules', 'ciel', 'lucioles', 'pluie', 'prisme', 'neige'];
-const BGS = ['graphite', 'nuit', 'moka', 'noir'];
+const BGS = ['graphite', 'noir', 'nuit', 'moka', 'catppuccin', 'gruvbox', 'nord', 'tokyo', 'dracula', 'rose-pine', 'forest'];
 const SURFACES = ['default', 'accent', 'navy', 'indigo', 'emerald', 'amber', 'rose', 'carbon'];
 const BG_PRESETS = ['none', 'aurora', 'mesh', 'sunset', 'ocean', 'forest', 'cosmos', 'grid', 'dots'];
 const ITEM_COLORS = ['accent', 'amber', 'sky', 'violet', 'emerald', 'cyan', 'rose', 'slate'];
@@ -18,7 +18,7 @@ const DENSITIES = ['comfortable', 'compact'];
 const PROGRESS = ['aucun', 'shimmer', 'pulse', 'rayures', 'flux', 'neon'];
 
 const DEFAULTS = {
-  theme: 'violet',
+  theme: 'auto',
   mode: 'dark',
   bg: 'graphite',
   surface: 'default',
