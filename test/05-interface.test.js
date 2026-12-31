@@ -965,7 +965,7 @@ test('apparence : le thème enregistré est appliqué dès l’ouverture de la p
   assert.deepEqual(errors.map(e => e.message), []);
 });
 
-test('Paramètres › Apparence : 8 thèmes, 3 modes et densité ; un clic applique et enregistre ; « automatique » suit l’appareil', async () => {
+test('Paramètres › Apparence : Du thème (auto) + 8 accents, 3 modes et densité ; un clic applique et enregistre ; « automatique » suit l’appareil', async () => {
   const { ctx, document, errors } = browser();
   const sent = [];
   ctx.replies['/api/ui'] = o => { if (o?.method === 'PUT') { const b = JSON.parse(o.body); sent.push(b); return { theme: 'violet', mode: 'dark', density: 'comfortable', ...b }; } return { theme: 'violet', mode: 'dark', density: 'comfortable' }; };
@@ -975,8 +975,8 @@ test('Paramètres › Apparence : 8 thèmes, 3 modes et densité ; un clic appli
   assert.match(document.querySelector('#page').textContent, /Paramètres/);
   const card = document.querySelector('#cardlook');
   const swatches = card.querySelector('.swatches').querySelectorAll('.swatch');
-  assert.deepEqual(swatches.map(b => b.textContent.trim()), ['Violet', 'Bleu ciel', 'Émeraude', 'Turquoise', 'Indigo', 'Ambre', 'Corail', 'Graphite']);
-  assert.equal(swatches[0].attrs['aria-pressed'], 'true', 'le thème actuel est marqué');
+  assert.deepEqual(swatches.map(b => b.textContent.trim()), ['Du thème (auto)', 'Violet', 'Bleu ciel', 'Émeraude', 'Turquoise', 'Indigo', 'Ambre', 'Corail', 'Graphite']);
+  assert.equal(swatches[1].attrs['aria-pressed'], 'true', 'le thème actuel est marqué');
   click(findButton(card, /Émeraude/)); await settle();
   assert.equal(document.documentElement.dataset.accent, 'emerald');
   assert.deepEqual(sent.at(-1), { theme: 'emerald' });
@@ -1088,8 +1088,8 @@ test('animation « Particules » : un dessin en fond, retiré quand on change ; 
   assert.deepEqual(errors.map(e => e.message), []);
 });
 
-// Demandé : les ambiances de CometSSH (fond du mode sombre), combinées avec la couleur d'accent.
-test('Réglages › Apparence : ambiance (Graphite, Nuit, Moka, Noir pur) avec description ; un clic applique et enregistre', async () => {
+// 11 thèmes visuels (Sombre + Clair) avec aperçu couleur et bascule automatique de l'accent sur « Du thème (auto) ».
+test('Réglages › Apparence : 11 thèmes visuels avec aperçu ; un clic applique et passe l’accent sur auto', async () => {
   const { ctx, document, errors } = browser();
   const sent = [];
   let cur = { theme: 'violet', mode: 'dark', bg: 'graphite', glass: null, anim: 'halo', loginAnim: 'meme', loginGlow: true };
@@ -1101,17 +1101,22 @@ test('Réglages › Apparence : ambiance (Graphite, Nuit, Moka, Noir pur) avec d
   const page = document.querySelector('#setbody');
   assert.match(page.textContent, /Couleur d’accent/, 'section des couleurs renommée, comme CometSSH');
   const opts = page.querySelectorAll('.bgopt');
-  assert.deepEqual(opts.map(b => b.querySelector('b').textContent), ['Graphite', 'Nuit', 'Moka', 'Noir pur']);
-  assert.match(opts[0].textContent, /L’ambiance d’origine/);
-  assert.match(opts[2].textContent, /Brun chaud, doux pour les yeux le soir/);
-  assert.match(opts[3].textContent, /OLED/);
+  assert.deepEqual(opts.map(b => b.querySelector('b').textContent), [
+    'Graphite', 'OLED Noir pur', 'Nuit polaire', 'Moka Café', 'Catppuccin',
+    'Gruvbox', 'Nord', 'Tokyo Night', 'Dracula', 'Rosé Pine', 'Everforest',
+  ]);
+  assert.match(opts[0].textContent, /Ardoise équilibrée/);
+  assert.match(opts[3].textContent, /Brun chaud/);
+  assert.match(opts[1].textContent, /OLED/);
   assert.equal(opts[0].attrs['aria-pressed'], 'true');
-  // Signalé : ni carré ni rond, des tuiles « nom + description » comme les animations.
-  for (const o of opts) { assert.ok(!o.querySelector('.swatch-dot') && !o.querySelector('.bgdot'), 'pas de pastille'); assert.deepEqual(o.children.map(c => c.tagName), ['b', 'span'], 'nom + description, comme les animations'); }
-  click(opts[1]); await settle();
+  for (const o of opts) {
+    assert.ok(o.querySelector('.bgopt-bar'), 'barre d’aperçu présente');
+    assert.deepEqual(o.children.map(c => c.tagName), ['div', 'b', 'span'], 'aperçu + nom + description');
+  }
+  click(opts[2]); await settle();
   assert.equal(document.documentElement.dataset.bg, 'nuit');
-  assert.deepEqual(sent.at(-1), { bg: 'nuit' });
-  assert.match(document.querySelector('#setbody').textContent, /mode clair/, 'dit que l’ambiance ne joue qu’en sombre');
+  assert.equal(document.documentElement.dataset.accent, 'auto');
+  assert.deepEqual(sent.at(-1), { bg: 'nuit', theme: 'auto' });
   assert.deepEqual(errors.map(e => e.message), []);
 });
 
