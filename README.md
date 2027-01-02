@@ -30,11 +30,10 @@ Compatible Docker Compose, OpenMediaVault, Cosmos, <code>docker run</code> et mu
 | ![Éditeur Compose](screenshots/4.png) | ![Analyse de sécurité Trivy](screenshots/5.png) |
 | *Coloration YAML, validation et redéploiement en 1 clic* | *Détection des failles critiques et hautes par conteneur* |
 
-<p align="center">
-  <strong>Multi-serveurs & agents distants</strong><br>
-  <img src="screenshots/6.png" alt="Gestion multi-serveurs Dockage" width="75%"><br>
-  <em>Pilotage unifié de votre instance locale et de tous vos agents distants</em>
-</p>
+| Multi-serveurs & agents distants |
+| :---: |
+| ![Gestion multi-serveurs Dockage](screenshots/6.png) |
+| *Pilotage unifié de votre instance locale et de tous vos agents distants* |
 
 **Dockage** est une application légère et auto-hébergée conçue pour un usage personnel ou homelab (**un seul compte administrateur**). Tout fonctionne dans un seul conteneur avec sa propre base de données intégrée : aucune base externe à installer ni à maintenir.
 
