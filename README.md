@@ -17,22 +17,23 @@ Compatible Docker Compose, OpenMediaVault, Cosmos, <code>docker run</code> et mu
 ## Aperçu
 
 <p align="center">
-  <img src="screenshots/1.png" alt="Aperçu Dockage 1" width="100%">
+  <img src="screenshots/1.png" alt="Dockage — Tableau de bord" width="100%">
 </p>
+
+| Conteneurs (vue cartes) | Conteneurs (vue tableau) |
+| :---: | :---: |
+| ![Conteneurs vue cartes](screenshots/2.png) | ![Conteneurs vue tableau](screenshots/3.png) |
+| *Métriques temps réel, statuts et badges de sécurité* | *Filtres, réseaux, ports et mises à jour en un coup d'œil* |
+
+| Éditeur Compose & `.env` | Sécurité (CVE · Trivy) |
+| :---: | :---: |
+| ![Éditeur Compose](screenshots/4.png) | ![Analyse de sécurité Trivy](screenshots/5.png) |
+| *Coloration YAML, validation et redéploiement en 1 clic* | *Détection des failles critiques et hautes par conteneur* |
+
 <p align="center">
-  <img src="screenshots/2.png" alt="Aperçu Dockage 2" width="100%">
-</p>
-<p align="center">
-  <img src="screenshots/3.png" alt="Aperçu Dockage 3" width="100%">
-</p>
-<p align="center">
-  <img src="screenshots/4.png" alt="Aperçu Dockage 4" width="100%">
-</p>
-<p align="center">
-  <img src="screenshots/5.png" alt="Aperçu Dockage 5" width="100%">
-</p>
-<p align="center">
-  <img src="screenshots/6.png" alt="Aperçu Dockage 6" width="100%">
+  <strong>Multi-serveurs & agents distants</strong><br>
+  <img src="screenshots/6.png" alt="Gestion multi-serveurs Dockage" width="75%"><br>
+  <em>Pilotage unifié de votre instance locale et de tous vos agents distants</em>
 </p>
 
 **Dockage** est une application légère et auto-hébergée conçue pour un usage personnel ou homelab (**un seul compte administrateur**). Tout fonctionne dans un seul conteneur avec sa propre base de données intégrée : aucune base externe à installer ni à maintenir.
